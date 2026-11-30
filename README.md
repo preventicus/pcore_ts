@@ -86,7 +86,7 @@ The package is called `@preventicus/pcore`. It is not published in a package reg
 this git repository. npm then compiles the library on its own (script `prepare`):
 
 ```
-npm install git+ssh://git@github.com/preventicus/pcore_ts.git#v2.1.0
+npm install git+ssh://git@github.com/preventicus/pcore_ts.git#v2.2.0
 ```
 
 Use the tag of a release, see [Versioning](#versioning). Without `#...` npm takes the current state of the default
@@ -196,10 +196,10 @@ Releases are git tags of the form `vMAJOR.MINOR.PATCH`, equal to `version` in `p
 | MINOR | A new feature or a changed interface of the library, also for a new minor version of the Pcore specification. |
 | PATCH | A fix of the library. |
 
-Only the major version is tied to the Pcore specification. That the library version 2.1.0 implements Pcore 2.1.0 is a
-coincidence: a fix of the library becomes 2.1.1 while the specification stays at 2.1.0. Which version of the specification
-is implemented is stated in `.pcore-version`, in the section [64-bit integers](#64-bit-integers) and in the metadata
-of every compressed payload (`pcoreVersion`).
+Only the major version is tied to the Pcore specification. The library version 2.2.0, for example, still implements
+Pcore 2.1.0, because only the library got a new feature. Which version of the specification is implemented is stated
+in `.pcore-version`, in the section [64-bit integers](#64-bit-integers) and in the metadata of every compressed payload
+(`pcoreVersion`).
 
 Unlike strict semantic versioning, a change that breaks existing code raises the minor version within the same Pcore
 generation, and its release notes say so. The package is installed from git tags only, so a user always names a
