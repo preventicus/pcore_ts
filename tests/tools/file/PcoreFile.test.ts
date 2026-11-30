@@ -205,6 +205,47 @@ describe("PcoreFileTest", () => {
     expect(() => PcoreFile.readPcoreBinary(path)).not.toThrow(InvalidDataException)
   })
 
+  test("PcoreDecodeBinaryTest", () => {
+    // no spec counterpart, the spec does not cover file handling: content that is not read from the local disk,
+    // e.g. through another file system API, is decoded from bytes with the same checks as readPcoreBinary
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const dataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    const raw = DataPb.toBinary(dataPb)
+
+    expect(PcoreFile.decodePcoreBinary(raw)).toEqual(dataPb)
+    // a Buffer and a view into a larger buffer are Uint8Arrays too
+    expect(PcoreFile.decodePcoreBinary(Buffer.from(raw))).toEqual(dataPb)
+    const larger = new Uint8Array(raw.length + 4)
+    larger.set(raw, 2)
+    expect(PcoreFile.decodePcoreBinary(larger.subarray(2, 2 + raw.length))).toEqual(dataPb)
+    // the same result as reading the file
+    const path = nodePath.join(directory, "decodeBinaryTest.pcore")
+    fs.writeFileSync(path, raw)
+    expect(PcoreFile.decodePcoreBinary(fs.readFileSync(path))).toEqual(PcoreFile.readPcoreBinary(path))
+
+    // validating is the default; it can be switched off for examining rejected data
+    const invalidDataPb = structuredClone(dataPb)
+    invalidDataPb.metadata!.timezoneOffsetMin = 900
+    const invalidRaw = DataPb.toBinary(invalidDataPb)
+    expect(() => PcoreFile.decodePcoreBinary(invalidRaw)).toThrow(WrongValueException)
+    expect(() => PcoreFile.decodePcoreBinary(invalidRaw, {})).toThrow(WrongValueException)
+    expect(PcoreFile.decodePcoreBinary(invalidRaw, { validate: false })).toEqual(invalidDataPb)
+    expect(() => PcoreFile.decodePcoreBinary(new Uint8Array())).toThrow(InvalidDataException)
+
+    // content that cannot be decoded is rejected in any case, with the name of this function
+    expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1), { validate: false })).toThrow(InvalidDataException)
+    expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1))).toThrow("PcoreFile.decodePcoreBinary: The data cannot be decoded as Pcore data")
+    expect(() => PcoreFile.decodePcoreBinary(new TextEncoder().encode("this is not Pcore data"))).toThrow(InvalidDataException)
+
+    // JavaScript-specific: unsafe 64-bit integers are recognized when decoding, also an unsigned value close to 2^64
+    // that protobuf-ts alone would read as -100 (see PcoreUnsafeIntegerTest)
+    const wrappedTimestamp = new BinaryWriter().tag(2, WireType.LengthDelimited).fork().tag(1, WireType.Varint).uint64(BigInt("18446744073709551516")).join().finish()
+    const wrappedRaw = Buffer.concat([raw, wrappedTimestamp])
+    expect(DataPb.fromBinary(wrappedRaw).compressedTimestampsContainer!.firstUnixTimestampMs).toBe(-100)
+    expect(() => PcoreFile.decodePcoreBinary(wrappedRaw, { validate: false })).toThrow(WrongValueException)
+    expect(() => PcoreFile.decodePcoreBinary(wrappedRaw)).toThrow("but the data holds 18446744073709551516")
+  })
+
   test("PcoreNormalDataTest", () => {
     const path = nodePath.join(directory, "normalTest.pcore")
 

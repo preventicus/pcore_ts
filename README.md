@@ -49,10 +49,10 @@ the sensor types: channel, wavelength, accelerometer type, timezone offset and v
 
 ### Validation
 
-Data is validated wherever it enters or leaves the library: `PcoreFile.readPcoreBinary`, `PcoreFile.writePcoreBinary`,
-`Converter.convertFromJson`, `Converter.convertToJson`, `DataCompressor.compress` and `DataDecompressor.decompress` throw an
-`InvalidDataException` or a `WrongValueException` for invalid data. The `get...` methods of the `Inspector` therefore do not
-validate again. For a protobuf object that was built by hand, call `Inspector.validateCompressed` before inspecting it.
+Data is validated wherever it enters or leaves the library: `PcoreFile.readPcoreBinary`, `PcoreFile.decodePcoreBinary`,
+`PcoreFile.writePcoreBinary`, `Converter.convertFromJson`, `Converter.convertToJson`, `DataCompressor.compress` and
+`DataDecompressor.decompress` throw an `InvalidDataException` or a `WrongValueException` for invalid data. The `get...`
+methods of the `Inspector` therefore do not validate again. For a protobuf object that was built by hand, call `Inspector.validateCompressed` before inspecting it.
 
 To examine a `.pcore` file that the validation rejects, switch the validation off explicitly. The file is then only
 decoded; a file that cannot be decoded at all is still rejected with an `InvalidDataException`:
@@ -60,6 +60,19 @@ decoded; a file that cannot be decoded at all is still rejected with an `Invalid
 ```
 const dataPb = PcoreFile.readPcoreBinary("rejected.pcore", { validate: false })
 ```
+
+### Reading from bytes
+
+`PcoreFile.readPcoreBinary` reads a local file with `node:fs`. For the content of a `.pcore` file that comes from
+somewhere else, e.g. over the network or through another file system API, use `PcoreFile.decodePcoreBinary`. It does the
+same checks and takes the same options:
+
+```
+const dataPb = PcoreFile.decodePcoreBinary(bytes) // bytes: Uint8Array, e.g. a Buffer
+```
+
+Do not decode such content with `DataPb.fromBinary` directly: it does not check that the 64-bit integers are safe
+integers, and it reads some unsigned values close to 2^64 as small negative numbers without any error.
 
 ---
 
