@@ -38,7 +38,7 @@ import { SafeIntegerReader } from "@tools/file/SafeIntegerReader"
 import * as fs from "node:fs"
 
 /**
- * Options of `PcoreFile.readPcoreBinary`.
+ * Options of `PcoreFile.readPcoreBinary` and `PcoreFile.decodePcoreBinary`.
  */
 export interface ReadPcoreBinaryOptions {
   /**
@@ -83,24 +83,51 @@ export class PcoreFile {
    *                               that is not a safe JavaScript integer
    */
   static readPcoreBinary(path: string, options: ReadPcoreBinaryOptions = {}): DataPb {
-    const dataPb = PcoreFile.decode(fs.readFileSync(path))
-    if (options.validate ?? true) {
-      Inspector.validateCompressed(dataPb)
-    }
-    return dataPb
+    return PcoreFile.decodeAndValidate(fs.readFileSync(path), options, "PcoreFile.readPcoreBinary", "file")
   }
 
-  private static decode(raw: Uint8Array): DataPb {
+  /**
+   * Deserializes the content of a Pcore binary file into a DataPb object and validates it, like `readPcoreBinary`,
+   * but from bytes instead of a path. Use it for content that is not read from the local disk with `node:fs`,
+   * e.g. received over the network or read through another file system API.
+   *
+   * Always use this function instead of `DataPb.fromBinary` for such content: `DataPb.fromBinary` alone does not
+   * check that every 64-bit integer is a safe JavaScript integer and turns some unsigned values close to 2^64
+   * into small negative numbers without any error.
+   * @param bytes The content of a Pcore binary file
+   * @param options Optional. `{ validate: false }` returns the decoded data without validating it,
+   *                which is meant for examining data that the validation rejects
+   * @returns The deserialized DataPb object, validated unless the validation was switched off
+   * @throws {InvalidDataException} If the bytes cannot be decoded, e.g. truncated content or content of
+   *                                another format, or if the data is structurally inconsistent, e.g. empty
+   * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
+   *                               that is not a safe JavaScript integer
+   */
+  static decodePcoreBinary(bytes: Uint8Array, options: ReadPcoreBinaryOptions = {}): DataPb {
+    return PcoreFile.decodeAndValidate(bytes, options, "PcoreFile.decodePcoreBinary", "data")
+  }
+
+  /**
+   * Decodes and, unless switched off, validates the content of a Pcore binary file.
+   * @param functionName The public function that is called, for the exception message
+   * @param subject What the bytes are called in the exception message
+   */
+  private static decodeAndValidate(raw: Uint8Array, options: ReadPcoreBinaryOptions, functionName: string, subject: "file" | "data"): DataPb {
+    let dataPb: DataPb
     try {
-      return DataPb.fromBinary(raw, { readerFactory: bytes => new SafeIntegerReader(bytes) })
+      dataPb = DataPb.fromBinary(raw, { readerFactory: bytes => new SafeIntegerReader(bytes) })
     } catch (error) {
       // thrown by the SafeIntegerReader for a 64-bit integer outside of ±(2^53 - 1)
       if (error instanceof WrongValueException) {
         throw error
       }
-      // every other decoding error means that the file is truncated, damaged or not a Pcore file
-      throw new InvalidDataException("PcoreFile.readPcoreBinary", `The file cannot be decoded as Pcore data (${String(error)})`)
+      // every other decoding error means that the content is truncated, damaged or not Pcore data
+      throw new InvalidDataException(functionName, `The ${subject} cannot be decoded as Pcore data (${String(error)})`)
     }
+    if (options.validate ?? true) {
+      Inspector.validateCompressed(dataPb)
+    }
+    return dataPb
   }
 
   /**
