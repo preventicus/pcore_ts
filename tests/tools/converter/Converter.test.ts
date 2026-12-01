@@ -319,6 +319,26 @@ describe("ConverterTest", () => {
     })
   })
 
+  test("ConvertFromJsonMessagesWithoutInputValuesTest", () => {
+    // no spec counterpart: exception messages end up in logs and must not quote values of the input, which may be
+    // personal data; the name of the field of the proto file is kept, since it helps to find the error
+    const sensor = { valuesType: "intValuesContainer", values: [1, 2, 3], electrocardiogram: { channel: 1 } }
+    const jsonsAndFieldNames: [string, string][] = [
+      [JSON.stringify({ timestamps: [10, 20, 30], sensors: [{ ...sensor, valuesType: "Patient Max Mustermann" }] }), "valuesType"],
+      [JSON.stringify({ metadata: { timezoneOffsetMin: "Patient Max Mustermann" }, timestamps: [10, 20, 30], sensors: [sensor] }), "Data.Metadata.timezone_offset_min"],
+      [JSON.stringify({ metadata: { device: { id: 4711 } }, timestamps: [10, 20, 30], sensors: [sensor] }), "Data.Metadata.Device.id"],
+      [JSON.stringify({ metadata: { device: { firmwareVersion: "Patient Max Mustermann" } }, timestamps: [10, 20, 30], sensors: [sensor] }), "Version"],
+      [JSON.stringify({ ...JSON.parse(compressedEcgJson()), metadata: { device: { id: 4711 } } }), "Data.Metadata.Device.id"],
+      [compressedEcgJson().replace("\"firstUnixTimestampMs\":\"10\"", "\"firstUnixTimestampMs\":\"Patient Max Mustermann\""), "Data.CompressedTimestampsContainer.first_unix_timestamp_ms"]
+    ]
+    jsonsAndFieldNames.forEach(([json, fieldName]) => {
+      expect(() => Converter.convertFromJson(json)).toThrow(InvalidDataException)
+      expect(() => Converter.convertFromJson(json)).toThrow(fieldName)
+      expect(() => Converter.convertFromJson(json)).not.toThrow("Mustermann")
+      expect(() => Converter.convertFromJson(json)).not.toThrow("4711")
+    })
+  })
+
   test("ConvertFromCompressedJsonWrongFieldTypeTest", () => {
     const json = compressedEcgJson()
     const parsedJson = JSON.parse(json)
