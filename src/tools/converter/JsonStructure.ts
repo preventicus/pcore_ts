@@ -77,6 +77,11 @@ export class JsonStructure {
     return value === undefined || typeof value === type
   }
 
+  // an enum value is a name or, if it has no name in this library, a number
+  private static isOptionalEnumValue(value: unknown): boolean {
+    return value === undefined || typeof value === "string" || typeof value === "number"
+  }
+
   /**
    * Reads the metadata of decompressed JSON, whose structure is that of the protobuf JSON format.
    * Missing fields get their default value, e.g. a missing timezone offset becomes 0, and unknown keys are ignored.
@@ -184,7 +189,7 @@ export class JsonStructure {
         throw new InvalidDataException(functionName, "a sensor must not hold more than one sensor type")
       }
       if (photoplethysmograph !== undefined && (!JsonStructure.isObject(photoplethysmograph) ||
-        !JsonStructure.isOptional(photoplethysmograph.color, "string") ||
+        !JsonStructure.isOptionalEnumValue(photoplethysmograph.color) ||
         !JsonStructure.isOptional(photoplethysmograph.wavelengthNm, "number") ||
         !JsonStructure.isOptional(photoplethysmograph.channel, "number"))) {
         throw new InvalidDataException(functionName, "photoplethysmograph is malformed")
@@ -193,7 +198,7 @@ export class JsonStructure {
         throw new InvalidDataException(functionName, "photoplethysmograph must not hold both color and wavelengthNm")
       }
       if (accelerometer !== undefined && (!JsonStructure.isObject(accelerometer) ||
-        !JsonStructure.isOptional(accelerometer.type, "string") ||
+        !JsonStructure.isOptionalEnumValue(accelerometer.type) ||
         !JsonStructure.isOptional(accelerometer.channel, "number"))) {
         throw new InvalidDataException(functionName, "accelerometer is malformed")
       }

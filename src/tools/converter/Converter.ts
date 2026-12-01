@@ -57,14 +57,14 @@ interface DecompressedSensorWithoutTypeJson {
 interface DecompressedPhotoplethysmographSensorJson extends DecompressedSensorWithoutTypeJson {
   photoplethysmograph: {
     wavelengthNm?: number
-    color?: string
+    color?: string | number
     channel?: number
   }
 }
 
 interface DecompressedAccelerometerSensorJson extends DecompressedSensorWithoutTypeJson {
   accelerometer: {
-    type: string
+    type: string | number
     channel?: number
   }
 }
@@ -177,7 +177,7 @@ export class Converter {
           valuesType,
           values,
           accelerometer: {
-            type: AccelerometerType[sensor.type.accelerometer.type],
+            type: Converter.enumToJson(AccelerometerType, sensor.type.accelerometer.type),
             channel: sensor.type.accelerometer.channel
           }
         } satisfies DecompressedAccelerometerSensorJson
@@ -190,7 +190,7 @@ export class Converter {
           values,
           photoplethysmograph: {
             ...(wavelengthNm !== undefined ? { wavelengthNm } : {}),
-            ...(color !== undefined ? { color: Color[color] } : {}),
+            ...(color !== undefined ? { color: Converter.enumToJson(Color, color) } : {}),
             channel: sensor.type.photoplethysmograph.channel
           }
         } satisfies DecompressedPhotoplethysmographSensorJson
@@ -266,11 +266,25 @@ export class Converter {
   }
 
   /**
-   * Returns the enum value with the given name, or `unknownValue` if the name is not a member of the enum.
-   * Unknown names are therefore rejected by the validation of the allowed sensor values.
+   * Returns an enum value for the decompressed form: its name, or its number if it has no name. A value without name comes
+   * from a newer version of the specification (e.g. an accelerometer type 99); it is valid as long as the specification
+   * does not restrict it, and writing it as number keeps it, as the protobuf JSON format does.
    */
-  private static parseEnum<T extends number>(enumObject: Record<string, string | number>, name: string, unknownValue: T): T {
-    const value = enumObject[name]
+  private static enumToJson(enumObject: Record<string | number, string | number>, value: number): string | number {
+    const name = enumObject[value]
+    return typeof name === "string" ? name : value
+  }
+
+  /**
+   * Returns the enum value with the given name, or `unknownValue` if the name is not a member of the enum. Unknown names
+   * are therefore rejected by the validation of the allowed sensor values. A number is the value itself (see `enumToJson`);
+   * whether it is an allowed value, and an integer, is checked by the validation.
+   */
+  private static parseEnum<T extends number>(enumObject: Record<string, string | number>, nameOrValue: string | number, unknownValue: T): T {
+    if (typeof nameOrValue === "number") {
+      return nameOrValue as T
+    }
+    const value = enumObject[nameOrValue]
     return typeof value === "number" ? value as T : unknownValue
   }
 }
