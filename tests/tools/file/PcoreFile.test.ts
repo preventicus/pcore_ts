@@ -205,6 +205,83 @@ describe("PcoreFileTest", () => {
     expect(() => PcoreFile.readPcoreBinary(path)).not.toThrow(InvalidDataException)
   })
 
+  describe("replacing files", () => {
+    // no spec counterpart, the spec does not cover file handling: a file is replaced as a whole when it is written
+    const smallDataPb = () => {
+      const sensor = new SensorBuilder().withIntValues([7]).withElectrocardiogramChannel(1).build()
+      return DataCompressor.compress(new DataBuilder().withTimestamps([1]).withSensor(sensor).build())
+    }
+    // the names of the files in the test directory that start with prefix, e.g. a file and its temporary files
+    const filesStartingWith = (prefix: string) => fs.readdirSync(directory).filter(name => name.startsWith(prefix))
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
+    test("PcoreOverwriteTest", () => {
+      const path = nodePath.join(directory, "overwriteTest.pcore")
+      PcoreFile.writePcoreBinary(DataCompressor.compress(buildNormalData()), path)
+      PcoreFile.writePcoreBinary(smallDataPb(), path)
+
+      expect(new Uint8Array(fs.readFileSync(path))).toEqual(DataPb.toBinary(smallDataPb()))
+      expect(filesStartingWith("overwriteTest.pcore")).toEqual(["overwriteTest.pcore"])
+    })
+
+    test("PcoreFailedWriteKeepsOldFileTest", () => {
+      // writing fails after the content has been written, as on a full disk: the old file must stay intact
+      const binaryPath = nodePath.join(directory, "failedWriteTest.pcore")
+      const jsonPath = nodePath.join(directory, "failedWriteTest.json")
+      PcoreFile.writePcoreBinary(smallDataPb(), binaryPath)
+      PcoreFile.writePcoreJson("{\"old\": true}", jsonPath)
+      // node:fs is the same module object that PcoreFile uses, so the spy replaces its fsyncSync
+      const nodeFs: typeof fs = jest.requireActual("node:fs")
+      jest.spyOn(nodeFs, "fsyncSync").mockImplementation(() => {
+        throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" })
+      })
+
+      expect(() => PcoreFile.writePcoreBinary(DataCompressor.compress(buildNormalData()), binaryPath)).toThrow(expect.objectContaining({ code: "ENOSPC" }))
+      expect(() => PcoreFile.writePcoreJson("{\"new\": true}", jsonPath)).toThrow(expect.objectContaining({ code: "ENOSPC" }))
+
+      expect(new Uint8Array(fs.readFileSync(binaryPath))).toEqual(DataPb.toBinary(smallDataPb()))
+      expect(fs.readFileSync(jsonPath, { encoding: "utf8" })).toBe("{\"old\": true}")
+      expect(filesStartingWith("failedWriteTest.pcore")).toEqual(["failedWriteTest.pcore"])
+      expect(filesStartingWith("failedWriteTest.json")).toEqual(["failedWriteTest.json"])
+    })
+
+    test("PcoreOverwriteKeepsPermissionsTest", () => {
+      const path = nodePath.join(directory, "permissionsTest.pcore")
+      PcoreFile.writePcoreBinary(smallDataPb(), path)
+      fs.chmodSync(path, 0o600)
+
+      PcoreFile.writePcoreBinary(DataCompressor.compress(buildNormalData()), path)
+
+      expect(fs.statSync(path).mode & 0o777).toBe(0o600)
+    })
+
+    test("PcoreWriteThroughSymbolicLinkTest", () => {
+      // as when writing into a symbolic link, the file it points to is replaced and the link stays
+      const targetPath = nodePath.join(directory, "linkTargetTest.pcore")
+      const linkPath = nodePath.join(directory, "linkTest.pcore")
+      PcoreFile.writePcoreBinary(DataCompressor.compress(buildNormalData()), targetPath)
+      fs.symlinkSync(targetPath, linkPath)
+
+      PcoreFile.writePcoreBinary(smallDataPb(), linkPath)
+
+      expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true)
+      expect(new Uint8Array(fs.readFileSync(targetPath))).toEqual(DataPb.toBinary(smallDataPb()))
+    })
+
+    test("PcoreWriteIntoMissingDirectoryTest", () => {
+      // errors of the file system are passed on unchanged, and no file is left behind
+      const filePath = nodePath.join(directory, "notADirectoryTest.pcore")
+      PcoreFile.writePcoreBinary(smallDataPb(), filePath)
+
+      expect(() => PcoreFile.writePcoreBinary(smallDataPb(), nodePath.join(directory, "missingDirectory", "test.pcore"))).toThrow(expect.objectContaining({ code: "ENOENT" }))
+      expect(() => PcoreFile.writePcoreJson("{}", nodePath.join(filePath, "test.json"))).toThrow(expect.objectContaining({ code: "ENOTDIR" }))
+      expect(filesStartingWith("notADirectoryTest.pcore")).toEqual(["notADirectoryTest.pcore"])
+    })
+  })
+
   test("PcoreDecodeBinaryTest", () => {
     // no spec counterpart, the spec does not cover file handling: content that is not read from the local disk,
     // e.g. through another file system API, is decoded from bytes with the same checks as readPcoreBinary
