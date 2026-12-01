@@ -88,6 +88,24 @@ integers, and it reads some unsigned values close to 2^64 as small negative numb
 
 ---
 
+### Data from sources you do not control
+
+Decoding and decompressing can need about 35 times the size of the data in memory: a valid file in which every value takes
+one byte becomes a JavaScript number of eight bytes and more per value. A file of 48 MiB, for example, needs about 1.6 GiB,
+and Node.js may end the process when its memory runs out. Usual recordings are far smaller (about 500 KB). If you read files
+or JSON from sources you do not control, e.g. uploads to a service, limit their size, so that a crafted file cannot exhaust
+the memory:
+
+```
+const dataPb = PcoreFile.readPcoreBinary(path, { maxSizeInBytes: 50_000_000 }) // at most 50 MB
+const bytesPb = PcoreFile.decodePcoreBinary(bytes, { maxSizeInBytes: 50_000_000 })
+const json = PcoreFile.readPcoreJson(path, { maxSizeInBytes: 50_000_000 })
+const jsonPb = Converter.convertFromJson(json, { maxSizeInBytes: 50_000_000 })
+```
+
+Larger input is rejected with an `InvalidDataException` before it is read or parsed. Without the option there is no limit
+of this library. Best reject large uploads already when receiving them.
+
 ## Installation
 
 Node.js 24 or newer is required.

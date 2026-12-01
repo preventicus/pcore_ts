@@ -300,6 +300,49 @@ describe("PcoreFileTest", () => {
     })
   })
 
+  test("PcoreMaxSizeTest", () => {
+    // no spec counterpart: a reader of files from sources it does not control can limit their size; larger input is
+    // rejected before it is decoded
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const dataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    const raw = DataPb.toBinary(dataPb)
+    const binaryPath = nodePath.join(directory, "maxSizeTest.pcore")
+    const jsonPath = nodePath.join(directory, "maxSizeTest.json")
+    PcoreFile.writePcoreBinary(dataPb, binaryPath)
+    PcoreFile.writePcoreJson("{\"a\": 1}", jsonPath)
+
+    // exactly the size is accepted, one byte less is not; also without validation
+    expect(PcoreFile.readPcoreBinary(binaryPath, { maxSizeInBytes: raw.length })).toEqual(dataPb)
+    expect(PcoreFile.decodePcoreBinary(raw, { maxSizeInBytes: raw.length })).toEqual(dataPb)
+    const message = `larger than the maximum of ${raw.length - 1} bytes given in the options`
+    expect(() => PcoreFile.readPcoreBinary(binaryPath, { maxSizeInBytes: raw.length - 1 })).toThrow(InvalidDataException)
+    expect(() => PcoreFile.readPcoreBinary(binaryPath, { maxSizeInBytes: raw.length - 1, validate: false })).toThrow(message)
+    expect(() => PcoreFile.decodePcoreBinary(raw, { maxSizeInBytes: raw.length - 1 })).toThrow(message)
+
+    expect(PcoreFile.readPcoreJson(jsonPath, { maxSizeInBytes: 8 })).toBe("{\"a\": 1}")
+    expect(() => PcoreFile.readPcoreJson(jsonPath, { maxSizeInBytes: 7 })).toThrow("larger than the maximum of 7 bytes")
+    // without the option there is no limit; errors of the file system are passed on unchanged as before
+    expect(PcoreFile.readPcoreJson(jsonPath)).toBe("{\"a\": 1}")
+    expect(() => PcoreFile.readPcoreJson(nodePath.join(directory, "missing.json"), { maxSizeInBytes: 7 })).toThrow(expect.objectContaining({ code: "ENOENT" }))
+
+    // a file that has grown after its size was checked (or that reports no size, as a pipe) is checked again after reading
+    const nodeFs: typeof fs = jest.requireActual("node:fs")
+    jest.spyOn(nodeFs, "statSync").mockReturnValueOnce({ size: 0 } as fs.Stats)
+    expect(() => PcoreFile.readPcoreJson(jsonPath, { maxSizeInBytes: 7 })).toThrow("larger than the maximum of 7 bytes")
+    jest.restoreAllMocks()
+  })
+
+  test("PcoreTooManyValuesForJavaScriptTest", () => {
+    // no spec counterpart, JavaScript-specific: a valid file with more values than a JavaScript array can hold is reported
+    // as such and not as damaged content
+    const tooManyValues = new RangeError("Invalid array length")
+    jest.spyOn(DataPb, "fromBinary").mockImplementationOnce(() => {
+      throw tooManyValues
+    })
+    expect(() => PcoreFile.decodePcoreBinary(new Uint8Array([1]))).toThrow("PcoreFile.decodePcoreBinary: The data holds more values than a JavaScript array can hold")
+    jest.restoreAllMocks()
+  })
+
   test("PcoreDecodeBinaryTest", () => {
     // no spec counterpart, the spec does not cover file handling: content that is not read from the local disk,
     // e.g. through another file system API, is decoded from bytes with the same checks as readPcoreBinary

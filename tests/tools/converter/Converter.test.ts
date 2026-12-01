@@ -335,6 +335,23 @@ describe("ConverterTest", () => {
     }
   })
 
+  test("ConvertFromJsonMaxSizeTest", () => {
+    // no spec counterpart: a reader of JSON from sources it does not control can limit its size in UTF-8 bytes, as in a
+    // file; a larger string is rejected before it is parsed
+    for (const json of [compressedEcgJson(), Converter.convertToJson(compressedEcgData(), DataForm.Decompressed)]) {
+      const size = Buffer.byteLength(json, "utf8")
+      expect(Converter.convertFromJson(json, { maxSizeInBytes: size })).toEqual(compressedEcgData())
+      expect(() => Converter.convertFromJson(json, { maxSizeInBytes: size - 1 })).toThrow(`larger than the maximum of ${size - 1} bytes`)
+    }
+    // characters of two, three and four bytes count as such
+    const text = "{\"name\": \"Gerät € 😀\"}"
+    const size = Buffer.byteLength(text, "utf8")
+    expect(() => Converter.convertFromJson(text, { maxSizeInBytes: size - 1 })).toThrow("larger than the maximum")
+    expect(() => Converter.convertFromJson(text, { maxSizeInBytes: size })).not.toThrow("larger than the maximum")
+    // the limit is checked before parsing, so also JSON that is not valid is rejected because of its size
+    expect(() => Converter.convertFromJson("{nope", { maxSizeInBytes: 3 })).toThrow("larger than the maximum")
+  })
+
   test("ConvertFromJsonMalformedMetadataTest", () => {
     // metadata fields of the wrong type are rejected when reading and not only when writing the binary
     const malformedMetadata = [
