@@ -35,6 +35,7 @@ import { DataPb } from "@/ProtobufDefinitions"
 import { InvalidDataException, WrongValueException } from "@/Exception"
 import { Inspector } from "@tools/inspector/Inspector"
 import { SafeIntegerReader } from "@tools/file/SafeIntegerReader"
+import { randomBytes } from "node:crypto"
 import * as fs from "node:fs"
 
 /**
@@ -54,6 +55,12 @@ export interface ReadPcoreBinaryOptions {
 /**
  * Utility class for reading and writing Pcore data in binary and JSON formats.
  * It is not named `File`, because that is a global class of browsers and Node.js.
+ *
+ * Writing replaces a file as a whole: the content is written into a new file next to it (`<path>.tmp-<hex>`), which then
+ * takes the place of the old file. If writing fails, e.g. because the disk is full, the old file is left as it was.
+ * The directory must therefore be writable, an existing file keeps its permissions, and a symbolic link is followed.
+ * A new file can only be read and written by its owner (0o600), since it holds health data; to share it with other users,
+ * change its permissions after writing, they are kept when it is written again.
  */
 export class PcoreFile {
   /**
@@ -66,7 +73,7 @@ export class PcoreFile {
   static writePcoreBinary(dataPb: DataPb, path: string) {
     Inspector.validateCompressed(dataPb)
     const raw = DataPb.toBinary(dataPb)
-    fs.writeFileSync(path, raw)
+    PcoreFile.replaceFile(path, raw)
   }
 
   /**
@@ -136,7 +143,56 @@ export class PcoreFile {
    * @param path The target file path
    */
   static writePcoreJson(json: string, path: string) {
-    fs.writeFileSync(path, json, { encoding: "utf8" })
+    PcoreFile.replaceFile(path, json)
+  }
+
+  /**
+   * Replaces the file at `path` with `content`, or creates it.
+   *
+   * The content is written into a new file next to it, which then replaces the old file by renaming. Renaming within a
+   * directory is atomic, so the file at `path` is always either the complete old or the complete new one: a full disk or a
+   * terminated process leaves the old file intact (at most a stale temporary file remains when the process is terminated).
+   * If `path` is a symbolic link, the file it points to is replaced, as when writing into it. An existing file keeps its
+   * permissions; a new one can only be read and written by its owner (0o600). Errors of the file system are passed on unchanged.
+   */
+  private static replaceFile(path: string, content: string | Uint8Array) {
+    const targetPath = PcoreFile.resolveSymbolicLink(path)
+    const temporaryPath = `${targetPath}.tmp-${randomBytes(8).toString("hex")}`
+    // "wx": the temporary file is created and never an existing file opened, so that nothing else is overwritten.
+    // 0o600: only the owner may read and write it, since it holds health data (further restricted by the umask as usual).
+    const descriptor = fs.openSync(temporaryPath, "wx", 0o600)
+    let isClosed = false
+    try {
+      if (fs.existsSync(targetPath)) {
+        fs.fchmodSync(descriptor, fs.statSync(targetPath).mode & 0o7777)
+      }
+      fs.writeFileSync(descriptor, content, typeof content === "string" ? { encoding: "utf8" } : {})
+      fs.fsyncSync(descriptor)
+      isClosed = true
+      fs.closeSync(descriptor)
+      fs.renameSync(temporaryPath, targetPath)
+    } catch (error) {
+      if (!isClosed) {
+        fs.closeSync(descriptor)
+      }
+      fs.rmSync(temporaryPath, { force: true })
+      throw error
+    }
+  }
+
+  /**
+   * Returns the path of the file that `path` points to if it is a symbolic link, otherwise `path` itself, also if it does
+   * not exist yet.
+   */
+  private static resolveSymbolicLink(path: string): string {
+    try {
+      return fs.realpathSync(path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return path
+      }
+      throw error
+    }
   }
 
   /**

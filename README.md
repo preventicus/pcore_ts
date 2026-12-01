@@ -65,6 +65,14 @@ Exception messages do not quote values of the data (e.g. a device id or a wrong 
 up in logs; a message about malformed JSON names the field instead. Errors of the file system, which are passed on
 unchanged, contain the path of the file.
 
+### Writing files
+
+`PcoreFile.writePcoreBinary` and `PcoreFile.writePcoreJson` replace a file as a whole: the content goes into a new file
+next to it, which then takes the place of the old one. If writing fails, e.g. because the disk is full, the old file stays
+as it was. The directory must be writable. A new file can only be read and written by its owner (permissions `0o600`),
+since it holds health data. To share it with other users, change its permissions after writing; an existing file keeps
+its permissions when it is written again.
+
 ### Reading from bytes
 
 `PcoreFile.readPcoreBinary` reads a local file with `node:fs`. For the content of a `.pcore` file that comes from
