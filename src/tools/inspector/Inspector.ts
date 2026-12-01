@@ -198,11 +198,13 @@ export class Inspector {
     })
 
     // Rule 5: every resulting inner and outer section duration fits into uint32.
-    // The durations are taken from the compressor, so that the formula of the spec exists only once.
-    const { innerSectionsDurationsMs, outerSectionsDurationsMs } = TimestampsCompressor.compress(timestamps)
-    if ([...innerSectionsDurationsMs, ...outerSectionsDurationsMs].some(sectionDuration => sectionDuration > UINT32_MAX)) {
-      throw new WrongValueException("Inspector.validateDecompressed", "Section durations must fit into uint32")
-    }
+    // The sections are taken from the compressor, so that the formula of the spec exists only once; they are only visited
+    // and not stored.
+    TimestampsCompressor.forEachSection(timestamps, (_sectionSize, outerSectionDurationMs, innerSectionDurationMs) => {
+      if (outerSectionDurationMs > UINT32_MAX || innerSectionDurationMs > UINT32_MAX) {
+        throw new WrongValueException("Inspector.validateDecompressed", "Section durations must fit into uint32")
+      }
+    })
 
     // Rule 6: every integer value difference (and the first value) fits into int64.
     // JavaScript-specific: values and differences must be safe integers, which is the stricter limit.

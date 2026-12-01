@@ -53,28 +53,41 @@ export class TimestampsCompressor {
    */
   static compress(unixTimestamps: UnixTimestamps): CompressedTimestampsContainer {
     const compressedTimestampsContainer = CompressedTimestampsContainer.create()
-
-    const sectionStartIdxs = TimestampsCompressor.findSectionIdxs(unixTimestamps)
-    if (sectionStartIdxs.length === 0) {
-      return compressedTimestampsContainer
+    TimestampsCompressor.forEachSection(unixTimestamps, (sectionSize, outerSectionDurationMs, innerSectionDurationMs) => {
+      compressedTimestampsContainer.sectionsSizes.push(sectionSize)
+      compressedTimestampsContainer.outerSectionsDurationsMs.push(outerSectionDurationMs)
+      compressedTimestampsContainer.innerSectionsDurationsMs.push(innerSectionDurationMs)
+    })
+    // without timestamps there is no section, and the first timestamp keeps its default value
+    if (compressedTimestampsContainer.sectionsSizes.length > 0) {
+      compressedTimestampsContainer.firstUnixTimestampMs = unixTimestamps[0]
     }
+    return compressedTimestampsContainer
+  }
 
-    compressedTimestampsContainer.firstUnixTimestampMs = unixTimestamps[0]
-    // each section ends where the next one starts, the last one at the end of the list
-    const sectionEndIdxs = [...sectionStartIdxs.slice(1), unixTimestamps.length]
+  /**
+   * Calls `visit` for every section in order with its size, its outer section duration (distance to the start of the
+   * previous section, 0 for the first one) and its inner section duration: the loop of the algorithm `CompressTimestamps`
+   * of the Pcore specification, without storing its result.
+   *
+   * `compress` and the check of rule 5 in `Inspector.validateDecompressed` both use it, so that the formula exists only
+   * once and the validation does not have to build lists of the sections it only checks.
+   *
+   * @param unixTimestamps - The array of Unix timestamps in milliseconds.
+   * @param visit - Called with the size and the outer and inner duration of each section.
+   */
+  static forEachSection(unixTimestamps: UnixTimestamps, visit: (sectionSize: number, outerSectionDurationMs: number, innerSectionDurationMs: number) => void) {
+    const sectionStartIdxs = TimestampsCompressor.findSectionIdxs(unixTimestamps)
     // the first section is its own predecessor, so its outer section duration is 0
     let previousStartIdx = 0
     for (let k = 0; k < sectionStartIdxs.length; k++) {
       const startIdx = sectionStartIdxs[k]
-      const sectionSize = sectionEndIdxs[k] - startIdx
-
-      compressedTimestampsContainer.sectionsSizes.push(sectionSize)
-      compressedTimestampsContainer.outerSectionsDurationsMs.push(unixTimestamps[startIdx] - unixTimestamps[previousStartIdx])
-      compressedTimestampsContainer.innerSectionsDurationsMs.push(sectionSize > 1 ? unixTimestamps[startIdx + 1] - unixTimestamps[startIdx] : 0)
+      // each section ends where the next one starts, the last one at the end of the list
+      const endIdx = k + 1 < sectionStartIdxs.length ? sectionStartIdxs[k + 1] : unixTimestamps.length
+      const sectionSize = endIdx - startIdx
+      visit(sectionSize, unixTimestamps[startIdx] - unixTimestamps[previousStartIdx], sectionSize > 1 ? unixTimestamps[startIdx + 1] - unixTimestamps[startIdx] : 0)
       previousStartIdx = startIdx
     }
-
-    return compressedTimestampsContainer
   }
 
   /**
