@@ -71,7 +71,9 @@ describe("SafeIntegerReaderTest", () => {
     }
   })
 
-  test("MessageNamesTheValueTest", () => {
-    expect(() => read("sint64", BigInt("-9007199254740992"))).toThrow("SafeIntegerReader: 64-bit integers must be safe integers, but the data holds -9007199254740992")
+  test("MessageWithoutValueTest", () => {
+    // exception messages end up in logs and must not quote values of the data
+    expect(() => read("sint64", BigInt("-9007199254740992"))).toThrow("SafeIntegerReader: 64-bit integers must be safe integers")
+    expect(() => read("sint64", BigInt("-9007199254740992"))).not.toThrow("9007199254740992")
   })
 })

@@ -230,7 +230,7 @@ export class Converter {
           return { oneofKind: "doubleValuesContainer", doubleValuesContainer: { values: sensor.values } }
         }
         default: {
-          throw new InvalidDataException("Converter.fromDecompressedSensorJson", `Unsupported sensor value type: ${sensor.valuesType}`)
+          throw new InvalidDataException("Converter.fromDecompressedSensorJson", "valuesType must be intValuesContainer or doubleValuesContainer")
         }
       }
     })()

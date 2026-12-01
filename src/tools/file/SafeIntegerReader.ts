@@ -84,7 +84,8 @@ export class SafeIntegerReader extends BinaryReader {
 
   private static checked<T extends PbLong | PbULong>(value: T, asNumber: number): T {
     if (!Number.isSafeInteger(asNumber)) {
-      throw new WrongValueException("SafeIntegerReader", `64-bit integers must be safe integers, but the data holds ${value.toString()}`)
+      // the value is not part of the message, since exception messages end up in logs and values of the data must not
+      throw new WrongValueException("SafeIntegerReader", "64-bit integers must be safe integers")
     }
     return value
   }

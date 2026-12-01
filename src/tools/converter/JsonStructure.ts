@@ -99,8 +99,29 @@ export class JsonStructure {
     try {
       return Metadata.fromJson(metadata as JsonValue, { ignoreUnknownFields: true })
     } catch (error) {
-      throw new InvalidDataException("JsonStructure.parseMetadata", `metadata is malformed (${String(error)})`)
+      throw new InvalidDataException("JsonStructure.parseMetadata", `metadata is malformed${JsonStructure.describeFailedRead(error)}`)
     }
+  }
+
+  /**
+   * Returns a description of a failed read of protobuf-ts for an exception message, e.g.
+   * " (field Data.Metadata.Device.id has a wrong type or value)".
+   *
+   * The message of protobuf-ts is not used as it is, since it quotes the value it could not read (e.g. a device id or
+   * the text given as timezone offset), and exception messages end up in logs. Only the names of the message type and
+   * the field are taken from it, which are names of the proto file; anything else gives an empty description.
+   */
+  private static describeFailedRead(error: unknown): string {
+    const message = String(error)
+    const field = /for com\.preventicus\.pcore\.([\w.]+)#(\w+)/.exec(message)
+    if (field !== null) {
+      return ` (field ${field[1]}.${field[2]} has a wrong type or value)`
+    }
+    const messageType = /message com\.preventicus\.pcore\.([\w.]+) from JSON/.exec(message)
+    if (messageType !== null) {
+      return ` (${messageType[1]} has a wrong type or value)`
+    }
+    return ""
   }
 
   /**
@@ -127,7 +148,7 @@ export class JsonStructure {
     try {
       return DataPb.fromJson(json as JsonValue, { ignoreUnknownFields: true })
     } catch (error) {
-      throw new InvalidDataException("JsonStructure.parseCompressed", `json is not compressed Pcore data in the protobuf JSON format (${String(error)})`)
+      throw new InvalidDataException("JsonStructure.parseCompressed", `json is not compressed Pcore data in the protobuf JSON format${JsonStructure.describeFailedRead(error)}`)
     }
   }
 

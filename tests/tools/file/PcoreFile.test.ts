@@ -148,7 +148,7 @@ describe("PcoreFileTest", () => {
 
     expect(() => PcoreFile.readPcoreBinary(path)).toThrow(WrongValueException)
     // the library recognizes the value itself and does not depend on an error text of protobuf-ts
-    expect(() => PcoreFile.readPcoreBinary(path)).toThrow("64-bit integers must be safe integers, but the data holds 1152921504606846976")
+    expect(() => PcoreFile.readPcoreBinary(path)).toThrow("SafeIntegerReader: 64-bit integers must be safe integers")
     // the check belongs to decoding, so it does not depend on the validation
     expect(() => PcoreFile.readPcoreBinary(path, { validate: false })).toThrow(WrongValueException)
 
@@ -167,7 +167,8 @@ describe("PcoreFileTest", () => {
     fs.writeFileSync(wrappedPath, Buffer.concat([validRaw, wrappedTimestamp]))
     expect(DataPb.fromBinary(fs.readFileSync(wrappedPath)).compressedTimestampsContainer!.firstUnixTimestampMs).toBe(-100)
     expect(() => PcoreFile.readPcoreBinary(wrappedPath, { validate: false })).toThrow(WrongValueException)
-    expect(() => PcoreFile.readPcoreBinary(wrappedPath)).toThrow("but the data holds 18446744073709551516")
+    // the SafeIntegerReader rejects it, not only the validation of the timestamp -100
+    expect(() => PcoreFile.readPcoreBinary(wrappedPath)).toThrow("SafeIntegerReader: 64-bit integers must be safe integers")
 
     // the largest safe integer is read
     const maxPath = nodePath.join(directory, "maxSafeIntegerTest.pcore")
@@ -243,7 +244,7 @@ describe("PcoreFileTest", () => {
     const wrappedRaw = Buffer.concat([raw, wrappedTimestamp])
     expect(DataPb.fromBinary(wrappedRaw).compressedTimestampsContainer!.firstUnixTimestampMs).toBe(-100)
     expect(() => PcoreFile.decodePcoreBinary(wrappedRaw, { validate: false })).toThrow(WrongValueException)
-    expect(() => PcoreFile.decodePcoreBinary(wrappedRaw)).toThrow("but the data holds 18446744073709551516")
+    expect(() => PcoreFile.decodePcoreBinary(wrappedRaw)).toThrow("SafeIntegerReader: 64-bit integers must be safe integers")
   })
 
   test("PcoreNormalDataTest", () => {
