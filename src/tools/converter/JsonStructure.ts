@@ -77,6 +77,11 @@ export class JsonStructure {
     return value === undefined || typeof value === type
   }
 
+  // an enum value is a name or, if it has no name in this library, a number
+  private static isOptionalEnumValue(value: unknown): boolean {
+    return value === undefined || typeof value === "string" || typeof value === "number"
+  }
+
   /**
    * Reads the metadata of decompressed JSON, whose structure is that of the protobuf JSON format.
    * Missing fields get their default value, e.g. a missing timezone offset becomes 0, and unknown keys are ignored.
@@ -94,8 +99,29 @@ export class JsonStructure {
     try {
       return Metadata.fromJson(metadata as JsonValue, { ignoreUnknownFields: true })
     } catch (error) {
-      throw new InvalidDataException("JsonStructure.parseMetadata", `metadata is malformed (${String(error)})`)
+      throw new InvalidDataException("JsonStructure.parseMetadata", `metadata is malformed${JsonStructure.describeFailedRead(error)}`)
     }
+  }
+
+  /**
+   * Returns a description of a failed read of protobuf-ts for an exception message, e.g.
+   * " (field Data.Metadata.Device.id has a wrong type or value)".
+   *
+   * The message of protobuf-ts is not used as it is, since it quotes the value it could not read (e.g. a device id or
+   * the text given as timezone offset), and exception messages end up in logs. Only the names of the message type and
+   * the field are taken from it, which are names of the proto file; anything else gives an empty description.
+   */
+  private static describeFailedRead(error: unknown): string {
+    const message = String(error)
+    const field = /for com\.preventicus\.pcore\.([\w.]+)#(\w+)/.exec(message)
+    if (field !== null) {
+      return ` (field ${field[1]}.${field[2]} has a wrong type or value)`
+    }
+    const messageType = /message com\.preventicus\.pcore\.([\w.]+) from JSON/.exec(message)
+    if (messageType !== null) {
+      return ` (${messageType[1]} has a wrong type or value)`
+    }
+    return ""
   }
 
   /**
@@ -122,7 +148,7 @@ export class JsonStructure {
     try {
       return DataPb.fromJson(json as JsonValue, { ignoreUnknownFields: true })
     } catch (error) {
-      throw new InvalidDataException("JsonStructure.parseCompressed", `json is not compressed Pcore data in the protobuf JSON format (${String(error)})`)
+      throw new InvalidDataException("JsonStructure.parseCompressed", `json is not compressed Pcore data in the protobuf JSON format${JsonStructure.describeFailedRead(error)}`)
     }
   }
 
@@ -184,7 +210,7 @@ export class JsonStructure {
         throw new InvalidDataException(functionName, "a sensor must not hold more than one sensor type")
       }
       if (photoplethysmograph !== undefined && (!JsonStructure.isObject(photoplethysmograph) ||
-        !JsonStructure.isOptional(photoplethysmograph.color, "string") ||
+        !JsonStructure.isOptionalEnumValue(photoplethysmograph.color) ||
         !JsonStructure.isOptional(photoplethysmograph.wavelengthNm, "number") ||
         !JsonStructure.isOptional(photoplethysmograph.channel, "number"))) {
         throw new InvalidDataException(functionName, "photoplethysmograph is malformed")
@@ -193,7 +219,7 @@ export class JsonStructure {
         throw new InvalidDataException(functionName, "photoplethysmograph must not hold both color and wavelengthNm")
       }
       if (accelerometer !== undefined && (!JsonStructure.isObject(accelerometer) ||
-        !JsonStructure.isOptional(accelerometer.type, "string") ||
+        !JsonStructure.isOptionalEnumValue(accelerometer.type) ||
         !JsonStructure.isOptional(accelerometer.channel, "number"))) {
         throw new InvalidDataException(functionName, "accelerometer is malformed")
       }

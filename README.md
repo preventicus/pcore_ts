@@ -61,6 +61,10 @@ decoded; a file that cannot be decoded at all is still rejected with an `Invalid
 const dataPb = PcoreFile.readPcoreBinary("rejected.pcore", { validate: false })
 ```
 
+Exception messages do not quote values of the data (e.g. a device id or a wrong timezone offset), since messages often end
+up in logs; a message about malformed JSON names the field instead. Errors of the file system, which are passed on
+unchanged, contain the path of the file.
+
 ### Writing files
 
 `PcoreFile.writePcoreBinary` and `PcoreFile.writePcoreJson` replace a file as a whole: the content goes into a new file
