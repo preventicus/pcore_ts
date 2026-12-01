@@ -31,7 +31,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
-import { Color } from "@/ProtobufDefinitions"
+import { AccelerometerType, Color } from "@/ProtobufDefinitions"
 import { Converter, DataBuilder, DataCompressor, DataForm, DataPb, InvalidDataException, SensorBuilder, WrongValueException } from "@/index"
 import { buildNormalData } from "@tests/helpers/normalData"
 
@@ -250,6 +250,41 @@ describe("ConverterTest", () => {
       sensors: [{ valuesType: "intValuesContainer", values: [1, 2, 3], accelerometer: { type: "W_COORDINATE" } }]
     })
     expect(() => Converter.convertFromJson(json)).toThrow(WrongValueException)
+  })
+
+  test("ConvertUnknownAccelerometerTypeNumberTest", () => {
+    // no spec counterpart, the decompressed form is not part of the spec: an accelerometer type without name in this
+    // library (e.g. of a newer version of the specification) is valid, since the specification only forbids
+    // TYPE_UNSPECIFIED; it is written as number, so that it is read back unchanged
+    const sensor = new SensorBuilder().withIntValues([1, 2, 3]).withAccelerometerType(99 as AccelerometerType, 2).build()
+    const dataPb = DataCompressor.compress(new DataBuilder().withTimestamps([10, 20, 30]).withSensor(sensor).build())
+
+    const json = Converter.convertToJson(dataPb, DataForm.Decompressed)
+    expect(JSON.parse(json).sensors[0].accelerometer).toEqual({ type: 99, channel: 2 })
+    expect(Converter.convertFromJson(json)).toEqual(dataPb)
+    // known values stay names
+    expect(JSON.parse(Converter.convertToJson(DataCompressor.compress(buildNormalData()), DataForm.Decompressed)).sensors[3].accelerometer.type).toBe("Z_COORDINATE")
+  })
+
+  test("ConvertFromDecompressedJsonEnumNumbersTest", () => {
+    // no spec counterpart: enum values may also be given as numbers, as written for values without name
+    const sensors = (accelerometerType: unknown, color: unknown) => JSON.stringify({
+      timestamps: [10, 20],
+      sensors: [
+        { valuesType: "intValuesContainer", values: [1, 2], accelerometer: { type: accelerometerType } },
+        { valuesType: "intValuesContainer", values: [1, 2], photoplethysmograph: { color } }
+      ]
+    })
+    expect(Converter.convertFromJson(sensors(1, 2))).toEqual(Converter.convertFromJson(sensors("X_COORDINATE", "RED")))
+    expect(Converter.convertFromJson(sensors(1.0, 2))).toEqual(Converter.convertFromJson(sensors("X_COORDINATE", "RED")))
+    const negativeType = Converter.convertFromJson(sensors(-5, 2)).sensors[0].type
+    expect(negativeType.oneofKind === "accelerometer" && negativeType.accelerometer.type).toBe(-5)
+
+    expect(() => Converter.convertFromJson(sensors(0, 2))).toThrow(WrongValueException) // TYPE_UNSPECIFIED
+    expect(() => Converter.convertFromJson(sensors(1, 99))).toThrow(WrongValueException) // not an allowed color
+    expect(() => Converter.convertFromJson(sensors(1.5, 2))).toThrow(WrongValueException) // not an integer
+    expect(() => Converter.convertFromJson(sensors(2147483648, 2))).toThrow(WrongValueException) // beyond int32
+    expect(() => Converter.convertFromJson(sensors([], 2))).toThrow(InvalidDataException)
   })
 
   test("ConvertFromDecompressedJsonWithoutEcgChannelTest", () => {
