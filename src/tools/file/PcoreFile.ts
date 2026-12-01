@@ -59,6 +59,8 @@ export interface ReadPcoreBinaryOptions {
  * Writing replaces a file as a whole: the content is written into a new file next to it (`<path>.tmp-<hex>`), which then
  * takes the place of the old file. If writing fails, e.g. because the disk is full, the old file is left as it was.
  * The directory must therefore be writable, an existing file keeps its permissions, and a symbolic link is followed.
+ * A new file can only be read and written by its owner (0o600), since it holds health data; to share it with other users,
+ * change its permissions after writing, they are kept when it is written again.
  */
 export class PcoreFile {
   /**
@@ -151,13 +153,14 @@ export class PcoreFile {
    * directory is atomic, so the file at `path` is always either the complete old or the complete new one: a full disk or a
    * terminated process leaves the old file intact (at most a stale temporary file remains when the process is terminated).
    * If `path` is a symbolic link, the file it points to is replaced, as when writing into it. An existing file keeps its
-   * permissions; a new one gets the usual ones. Errors of the file system are passed on unchanged.
+   * permissions; a new one can only be read and written by its owner (0o600). Errors of the file system are passed on unchanged.
    */
   private static replaceFile(path: string, content: string | Uint8Array) {
     const targetPath = PcoreFile.resolveSymbolicLink(path)
     const temporaryPath = `${targetPath}.tmp-${randomBytes(8).toString("hex")}`
-    // "wx": the temporary file is created and never an existing file opened, so that nothing else is overwritten
-    const descriptor = fs.openSync(temporaryPath, "wx")
+    // "wx": the temporary file is created and never an existing file opened, so that nothing else is overwritten.
+    // 0o600: only the owner may read and write it, since it holds health data (further restricted by the umask as usual).
+    const descriptor = fs.openSync(temporaryPath, "wx", 0o600)
     let isClosed = false
     try {
       if (fs.existsSync(targetPath)) {

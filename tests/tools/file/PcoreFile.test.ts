@@ -248,14 +248,31 @@ describe("PcoreFileTest", () => {
       expect(filesStartingWith("failedWriteTest.json")).toEqual(["failedWriteTest.json"])
     })
 
+    test("PcoreNewFileOnlyForOwnerTest", () => {
+      // a new file holds health data, so only its owner may read and write it, also if the umask would allow more
+      const binaryPath = nodePath.join(directory, "newFileTest.pcore")
+      const jsonPath = nodePath.join(directory, "newFileTest.json")
+      const originalUmask = process.umask(0)
+      try {
+        PcoreFile.writePcoreBinary(smallDataPb(), binaryPath)
+        PcoreFile.writePcoreJson("{}", jsonPath)
+      } finally {
+        process.umask(originalUmask)
+      }
+
+      expect(fs.statSync(binaryPath).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(jsonPath).mode & 0o777).toBe(0o600)
+    })
+
     test("PcoreOverwriteKeepsPermissionsTest", () => {
+      // permissions that were given to a file on purpose, here read access for everybody, are kept when it is written again
       const path = nodePath.join(directory, "permissionsTest.pcore")
       PcoreFile.writePcoreBinary(smallDataPb(), path)
-      fs.chmodSync(path, 0o600)
+      fs.chmodSync(path, 0o644)
 
       PcoreFile.writePcoreBinary(DataCompressor.compress(buildNormalData()), path)
 
-      expect(fs.statSync(path).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path).mode & 0o777).toBe(0o644)
     })
 
     test("PcoreWriteThroughSymbolicLinkTest", () => {
