@@ -97,6 +97,10 @@ Releases are annotated git tags `vMAJOR.MINOR.PATCH` on `main`, always equal to 
 - Genuinely unreachable branches are marked `/* istanbul ignore next */` rather than deleted, since validation already excludes them.
 - Anything exported for consumers must be re-exported from `src/index.ts`.
 
+## Known issues
+
+`docs/known-issues.md` lists known problems that are not fixed yet, with reproduction and ideas for a fix (currently: writing large data runs out of memory inside the protobuf-ts writer; decided on 2026-12-03 not to fix it for now, and not to switch to protobuf-es). Remove an entry there, and its line in the README section "Known issues", when fixing it. It is the only committed file in `docs/`; review reports there stay untracked.
+
 ## Tests
 
 `tests/` mirrors `src/` (`tests/compress/`, `tests/decompress/`, `tests/tools/`) and runs under `tsconfig.test.json` (which includes `tests/**` — the main `tsconfig.json` excludes them). Coverage ignores `src/generated/`, `index`, `Exception`, `ProtobufDefinitions`, `DataForm` and everything below `tests/` (the test helpers). Test names are inherited from the spec repo's `unittest/` files — see "The spec repo" above before adding or renaming cases.

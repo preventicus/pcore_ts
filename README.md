@@ -237,6 +237,16 @@ release explicitly and never receives a newer version automatically.
 
 ---
 
+## Known issues
+
+Known problems that are not fixed yet are described in [docs/known-issues.md](docs/known-issues.md), currently:
+
+- Writing large data runs out of memory: from a few hundred MiB of values in one sensor, `PcoreFile.writePcoreBinary` ends
+  the Node.js process (double values) or throws a `RangeError` (integer values). Usual recordings are far smaller and not
+  affected.
+
+---
+
 ## License 
 
 Copyright © 2025 PREVENTICUS GmbH
