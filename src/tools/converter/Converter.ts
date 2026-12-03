@@ -88,6 +88,18 @@ interface DecompressedPcoreJson {
 }
 
 /**
+ * Options of `Converter.convertFromJson`.
+ */
+export interface ConvertFromJsonOptions {
+  /**
+   * The largest accepted size of the JSON string in UTF-8 bytes, as in a file; a larger string is rejected with an
+   * `InvalidDataException` before it is parsed. Unset (the default), there is no limit of this library.
+   * See `ReadPcoreBinaryOptions.maxSizeInBytes`.
+   */
+  maxSizeInBytes?: number
+}
+
+/**
  * The Converter class provides static methods to convert between
  * compressed Protobuf data (DataPb) and a human-readable JSON format.
  */
@@ -131,12 +143,16 @@ export class Converter {
    * implementation) and the decompressed JSON of this library.
    *
    * @param json - The JSON string to convert.
+   * @param options - Optional. `{ maxSizeInBytes }` rejects a larger string (in UTF-8 bytes) before it is parsed.
    * @returns A DataPb object reconstructed from the JSON.
-   * @throws {InvalidDataException} If the string is not valid JSON, does not have the structure of one of the two
-   *                                forms or holds structurally inconsistent data.
+   * @throws {InvalidDataException} If the string is larger than `options.maxSizeInBytes`, is not valid JSON, does not
+   *                                have the structure of one of the two forms or holds structurally inconsistent data.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
    */
-  static convertFromJson(json: string): DataPb {
+  static convertFromJson(json: string, options: ConvertFromJsonOptions = {}): DataPb {
+    if (options.maxSizeInBytes !== undefined && Converter.utf8Length(json, options.maxSizeInBytes) > options.maxSizeInBytes) {
+      throw new InvalidDataException("Converter.convertFromJson", `The JSON is larger than the maximum of ${options.maxSizeInBytes} bytes given in the options`)
+    }
     const parsedJson = JsonStructure.parseObject(json)
     if (JsonStructure.isCompressed(parsedJson)) {
       const dataPb = JsonStructure.parseCompressed(parsedJson)
@@ -273,6 +289,29 @@ export class Converter {
   private static enumToJson(enumObject: Record<string | number, string | number>, value: number): string | number {
     const name = enumObject[value]
     return typeof name === "string" ? name : value
+  }
+
+  /**
+   * Returns the length of `text` in UTF-8 bytes, but stops counting above `limit`, so that a huge string is not walked
+   * through completely; a JavaScript string can hold any text, so the length in bytes is counted instead of copied.
+   */
+  private static utf8Length(text: string, limit: number): number {
+    let length = 0
+    for (let i = 0; i < text.length && length <= limit; i++) {
+      const code = text.charCodeAt(i)
+      if (code < 0x80) {
+        length += 1
+      } else if (code < 0x800) {
+        length += 2
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+        // a surrogate pair: one character of four bytes
+        length += 4
+        i++
+      } else {
+        length += 3
+      }
+    }
+    return length
   }
 
   /**

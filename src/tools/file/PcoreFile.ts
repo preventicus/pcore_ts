@@ -50,6 +50,27 @@ export interface ReadPcoreBinaryOptions {
    * results for it, and decompressing or converting it still fails.
    */
   validate?: boolean
+
+  /**
+   * The largest accepted size of the file or bytes in bytes; larger input is rejected with an `InvalidDataException`
+   * before it is read or decoded. Unset (the default), there is no limit of this library.
+   *
+   * Set it when the data comes from a source you do not control: decoding and decompressing can need about 35 times
+   * the size of the data in memory, e.g. 1.6 GiB for a valid file of 48 MiB with one byte per value. Usual recordings
+   * are far smaller (about 500 KB), so e.g. 50 MB leaves room.
+   */
+  maxSizeInBytes?: number
+}
+
+/**
+ * Options of `PcoreFile.readPcoreJson`.
+ */
+export interface ReadPcoreJsonOptions {
+  /**
+   * The largest accepted size of the file in bytes; a larger file is rejected with an `InvalidDataException` before it
+   * is read. Unset (the default), there is no limit of this library. See `ReadPcoreBinaryOptions.maxSizeInBytes`.
+   */
+  maxSizeInBytes?: number
 }
 
 /**
@@ -84,13 +105,15 @@ export class PcoreFile {
    * @param options Optional. `{ validate: false }` returns the decoded data without validating it,
    *                which is meant for examining a file that the validation rejects
    * @returns The deserialized DataPb object, validated unless the validation was switched off
-   * @throws {InvalidDataException} If the content cannot be decoded, e.g. a truncated file or a file of
-   *                                another format, or if the data is structurally inconsistent, e.g. empty
+   * @throws {InvalidDataException} If the file is larger than `options.maxSizeInBytes` (it is not read then), if the
+   *                                content cannot be decoded, e.g. a truncated file or a file of another format, or
+   *                                if the data is structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
    *                               that is not a safe JavaScript integer
    */
   static readPcoreBinary(path: string, options: ReadPcoreBinaryOptions = {}): DataPb {
-    return PcoreFile.decodeAndValidate(fs.readFileSync(path), options, "PcoreFile.readPcoreBinary", "file")
+    const raw = PcoreFile.readLimited(path, options.maxSizeInBytes, "PcoreFile.readPcoreBinary")
+    return PcoreFile.decodeAndValidate(raw, options, "PcoreFile.readPcoreBinary", "file")
   }
 
   /**
@@ -105,12 +128,16 @@ export class PcoreFile {
    * @param options Optional. `{ validate: false }` returns the decoded data without validating it,
    *                which is meant for examining data that the validation rejects
    * @returns The deserialized DataPb object, validated unless the validation was switched off
-   * @throws {InvalidDataException} If the bytes cannot be decoded, e.g. truncated content or content of
-   *                                another format, or if the data is structurally inconsistent, e.g. empty
+   * @throws {InvalidDataException} If the bytes are more than `options.maxSizeInBytes`, if they cannot be decoded,
+   *                                e.g. truncated content or content of another format, or if the data is
+   *                                structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
    *                               that is not a safe JavaScript integer
    */
   static decodePcoreBinary(bytes: Uint8Array, options: ReadPcoreBinaryOptions = {}): DataPb {
+    if (options.maxSizeInBytes !== undefined && bytes.length > options.maxSizeInBytes) {
+      throw new InvalidDataException("PcoreFile.decodePcoreBinary", PcoreFile.largerThanMaximumMessage("The data", options.maxSizeInBytes))
+    }
     return PcoreFile.decodeAndValidate(bytes, options, "PcoreFile.decodePcoreBinary", "data")
   }
 
@@ -127,6 +154,11 @@ export class PcoreFile {
       // thrown by the SafeIntegerReader for a 64-bit integer outside of ±(2^53 - 1)
       if (error instanceof WrongValueException) {
         throw error
+      }
+      // A list of values longer than the longest JavaScript array (a valid, but very large file) is not a damaged file.
+      // The text is the one of the JavaScript engine, which protobuf-ts passes on unchanged.
+      if (error instanceof RangeError && error.message === "Invalid array length") {
+        throw new InvalidDataException(functionName, `The ${subject} holds more values than a JavaScript array can hold`)
       }
       // every other decoding error means that the content is truncated, damaged or not Pcore data
       throw new InvalidDataException(functionName, `The ${subject} cannot be decoded as Pcore data (${String(error)})`)
@@ -198,10 +230,37 @@ export class PcoreFile {
   /**
    * Reads a Pcore JSON file from disk and returns its content as a string.
    * @param path The path to the JSON file
+   * @param options Optional. `{ maxSizeInBytes }` rejects a larger file before it is read
    * @returns The file content as a UTF-8 string
+   * @throws {InvalidDataException} If the file is larger than `options.maxSizeInBytes`
    */
-  static readPcoreJson(path: string): string {
-    return fs.readFileSync(path, { encoding: "utf8" })
+  static readPcoreJson(path: string, options: ReadPcoreJsonOptions = {}): string {
+    // decoded as before by Buffer.toString, so that the content is the same as with fs.readFileSync(path, "utf8")
+    return PcoreFile.readLimited(path, options.maxSizeInBytes, "PcoreFile.readPcoreJson").toString("utf8")
+  }
+
+  /**
+   * Reads a whole file, but rejects it before reading if it is larger than `maxSizeInBytes`, and also if it has grown
+   * beyond it while being read. Errors of the file system are passed on unchanged.
+   */
+  private static readLimited(path: string, maxSizeInBytes: number | undefined, functionName: string): Buffer {
+    if (maxSizeInBytes === undefined) {
+      return fs.readFileSync(path)
+    }
+    const tooLarge = () => new InvalidDataException(functionName, PcoreFile.largerThanMaximumMessage("The file", maxSizeInBytes))
+    if (fs.statSync(path).size > maxSizeInBytes) {
+      throw tooLarge()
+    }
+    const content = fs.readFileSync(path)
+    if (content.length > maxSizeInBytes) {
+      throw tooLarge()
+    }
+    return content
+  }
+
+  // the maximum is a setting, not a value of the data, so it may be part of the message
+  private static largerThanMaximumMessage(subject: string, maxSizeInBytes: number): string {
+    return `${subject} is larger than the maximum of ${maxSizeInBytes} bytes given in the options`
   }
 }
 
