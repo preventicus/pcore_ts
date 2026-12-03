@@ -226,10 +226,17 @@ Releases are git tags of the form `vMAJOR.MINOR.PATCH`, equal to `version` in `p
 | MINOR | A new feature or a changed interface of the library, also for a new minor version of the Pcore specification. |
 | PATCH | A fix of the library. |
 
-Only the major version is tied to the Pcore specification. The library version 2.3.0, for example, still implements
-Pcore 2.1.0, because only the library got new features. Which version of the specification is implemented is stated
-in `.pcore-version`, in the section [64-bit integers](#64-bit-integers) and in the metadata of every compressed payload
-(`pcoreVersion`).
+Only the major version is tied to the Pcore specification, so the library version and the version of the specification
+are counted independently:
+
+| Library | Pcore specification |
+|---|---|
+| 2.3.0 | 2.1.0 |
+| 2.2.0 | 2.1.0 |
+| 2.1.0 | 2.1.0 |
+
+The version of the specification that a checkout implements is also stated in `.pcore-version`, in the section
+[64-bit integers](#64-bit-integers) and in the metadata of every compressed payload (`pcoreVersion`).
 
 Unlike strict semantic versioning, a change that breaks existing code raises the minor version within the same Pcore
 generation, and its release notes say so. The package is installed from git tags only, so a user always names a
