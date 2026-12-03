@@ -85,7 +85,7 @@ Timestamps are split into *sections* of constant sampling interval (`TimestampsC
 
 ## Versioning
 
-Releases are annotated git tags `vMAJOR.MINOR.PATCH` on `main`, always equal to `version` in `package.json`. **MAJOR is the Pcore format generation** (`2` = pcore2; pcore1 is outdated), not a semver major: breaking API changes within pcore2 raise MINOR and are called out in the release notes. MINOR is also raised for a new minor version of the spec, PATCH for library fixes. Library and spec version are independent (library 2.2.0 implements spec 2.1.0); the implemented spec version is the one in `.pcore-version` (also stamped into `PcoreVersion`). The version is only raised when the user says so. The README section "Versioning" states the same for users of the library.
+Releases are annotated git tags `vMAJOR.MINOR.PATCH` on `main`, always equal to `version` in `package.json`. **MAJOR is the Pcore format generation** (`2` = pcore2; pcore1 is outdated), not a semver major: breaking API changes within pcore2 raise MINOR and are called out in the release notes. MINOR is also raised for a new minor version of the spec, PATCH for library fixes. Library and spec version are independent (library 2.3.0 implements spec 2.1.0); the implemented spec version is the one in `.pcore-version` (also stamped into `PcoreVersion`). The version is only raised when the user says so. The README section "Versioning" states the same for users of the library.
 
 ## Conventions
 

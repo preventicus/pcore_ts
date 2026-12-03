@@ -1,6 +1,6 @@
 {
   "name": "@preventicus/pcore",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Pcore TypeScript utilities for sensor data compression",
   "author": "Steve Merschel",
   "license": "BSD-3-Clause",
