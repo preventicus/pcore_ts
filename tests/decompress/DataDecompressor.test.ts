@@ -442,19 +442,6 @@ describe("DataDecompressorTest", () => {
     expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 1, 0), [1, 1])).toThrow(UnsupportedVersionException)
   })
 
-  test("KeepsVersionsOfDataTest", () => {
-    // no spec counterpart, the spec does not compare the metadata: the versions of the data are carried over unchanged,
-    // so that data of a newer version that was read cannot be compressed again (see NewerVersionWithSupportedMinReaderVersionTest
-    // of the compress_data cases)
-    const data = decompressDataOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 0, 0))
-    expect(data.metadata?.pcoreVersion).toEqual(versionWithOffset(0, 1, 0))
-    expect(data.metadata?.minReaderVersion).toEqual(versionWithOffset(0, 0, 0))
-    expect(() => DataCompressor.compress(data)).toThrow(UnsupportedVersionException)
-    // data without versions stays data without versions
-    expect(decompressDataOfVersion().metadata?.pcoreVersion).toBeUndefined()
-    expect(decompressDataOfVersion().metadata?.minReaderVersion).toBeUndefined()
-  })
-
   test("NoUnsignedIntegerVersionBeforeVersionRuleTest", () => {
     // JavaScript-specific: version numbers are uint32 in protobuf. A number that is none is a wrong value and
     // not an unsupported version, also where the version rule alone would reject or accept it
@@ -630,5 +617,39 @@ describe("DataDecompressorTest", () => {
       new SensorBuilder().withIntValues([4, 5, 6]).withPhotoplethysmographColor(Color.GREEN).build(),
       new SensorBuilder().withIntValues([7, 8, 9]).build()
     ])
+  })
+
+  // The following three cases have no counterpart in compressionData.json: decompressing passes the versions of the
+  // data on unchanged, and "null" in the expected values of the spec means that the version must not be set.
+  function decompressGreenPpgOfVersion(pcoreVersion?: Version, minReaderVersion?: Version): Data {
+    const data = DataDecompressor.decompress({
+      metadata: pcoreVersion === undefined && minReaderVersion === undefined ? undefined : Metadata.create({ pcoreVersion, minReaderVersion }),
+      compressedTimestampsContainer: { firstUnixTimestampMs: 1, sectionsSizes: [3], innerSectionsDurationsMs: [1], outerSectionsDurationsMs: [0] },
+      sensors: [new SensorBuilder().withIntValues([1, 1, 1]).withPhotoplethysmographColor(Color.GREEN).build()]
+    })
+    expect(data.timestamps).toEqual([1, 2, 3])
+    expect(data.sensors).toEqual([new SensorBuilder().withIntValues([1, 2, 3]).withPhotoplethysmographColor(Color.GREEN).build()])
+    return data
+  }
+
+  test("NoVersionPreservedTest", () => {
+    // the result must not get the versions of the implementation
+    const data = decompressGreenPpgOfVersion()
+    expect(data.metadata?.pcoreVersion).toBeUndefined()
+    expect(data.metadata?.minReaderVersion).toBeUndefined()
+  })
+
+  test("OlderVersionPreservedTest", () => {
+    const data = decompressGreenPpgOfVersion(version(2, 1, 0))
+    expect(data.metadata?.pcoreVersion).toEqual(version(2, 1, 0))
+    expect(data.metadata?.minReaderVersion).toBeUndefined()
+  })
+
+  test("NewerVersionPreservedTest", () => {
+    const data = decompressGreenPpgOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 0, 0))
+    expect(data.metadata?.pcoreVersion).toEqual(versionWithOffset(0, 1, 0))
+    expect(data.metadata?.minReaderVersion).toEqual(versionWithOffset(0, 0, 0))
+    // so that compressing it again is rejected
+    expect(() => DataCompressor.compress(data)).toThrow(UnsupportedVersionException)
   })
 })

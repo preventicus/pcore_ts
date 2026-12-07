@@ -2,7 +2,7 @@
 // The version of the Pcore specification that this library implements.
 export const PcoreVersion = {
     major: 2,
-    minor: 2,
+    minor: 3,
     patch: 0
 };
 // The oldest version of the Pcore specification whose implementations read data of PcoreVersion.

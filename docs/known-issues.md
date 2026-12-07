@@ -54,7 +54,8 @@ into one growing byte buffer:
 ### Reproduction
 
 Run in the root of this repository after `npm install` (it builds `dist/`). The script calls `DataPb.toBinary` directly,
-where the memory runs out; `PcoreFile.writePcoreBinary` calls it too, after validating. (Writing to `/dev/null` with
+where the memory runs out; `PcoreFile.writePcoreBinary` calls it too, after decompressing and compressing the data
+(writing rule of the specification), which needs further memory for the decompressed values. (Writing to `/dev/null` with
 `writePcoreBinary` does not work: it creates its temporary file next to the target, and `/dev` is not writable.)
 
 ```js

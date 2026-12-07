@@ -111,6 +111,10 @@ export class Converter {
    * which every protobuf implementation can read with the Pcore proto file, or a human-readable
    * decompressed format of this library.
    *
+   * JSON is meant for viewing data, for debugging and for tests; the only exchange format of Pcore is the binary
+   * file. Showing data as JSON is therefore not writing it: every data that may be read can be converted, also
+   * data of an older or of a newer version. JSON of data of a newer version may lack what this library does not know.
+   *
    * @param dataPb - The protobuf data object to be converted.
    * @param dataForm - The form of the JSON to write (compressed or decompressed).
    * @param indent - Optional. Number of spaces to use for pretty-printing the output JSON.
@@ -143,6 +147,9 @@ export class Converter {
    * Converts a JSON string back into a DataPb object.
    * Accepts compressed JSON (the protobuf JSON format, also when written by another protobuf
    * implementation) and the decompressed JSON of this library.
+   *
+   * Compressed JSON is returned as it was read, with its versions. To save it as a Pcore binary file, pass the
+   * result to `PcoreFile.writePcoreBinary`, which decompresses and compresses it with all rules.
    *
    * @param json - The JSON string to convert.
    * @param options - Optional. `{ maxSizeInBytes }` rejects a larger string (in UTF-8 bytes) before it is parsed.
