@@ -305,7 +305,8 @@ describe("PcoreFileTest", () => {
     fs.writeFileSync(path, raw.subarray(0, raw.length - 1))
 
     expect(() => PcoreFile.readPcoreBinary(path)).toThrow(InvalidDataException)
-    expect(() => PcoreFile.readPcoreBinary(path)).toThrow("PcoreFile.readPcoreBinary: The file cannot be decoded as Pcore data")
+    // the message ends there: the error text of protobuf-ts is not part of it
+    expect(() => PcoreFile.readPcoreBinary(path)).toThrow(/PcoreFile\.readPcoreBinary: The file cannot be decoded as Pcore data$/)
   })
 
   test("PcoreForeignFileTest", () => {
@@ -490,7 +491,7 @@ describe("PcoreFileTest", () => {
 
     // content that cannot be decoded is rejected in any case, with the name of this function
     expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1), { validate: false })).toThrow(InvalidDataException)
-    expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1))).toThrow("PcoreFile.decodePcoreBinary: The data cannot be decoded as Pcore data")
+    expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1))).toThrow(/PcoreFile\.decodePcoreBinary: The data cannot be decoded as Pcore data$/)
     expect(() => PcoreFile.decodePcoreBinary(new TextEncoder().encode("this is not Pcore data"))).toThrow(InvalidDataException)
 
     // JavaScript-specific: unsafe 64-bit integers are recognized when decoding, also an unsigned value close to 2^64

@@ -220,8 +220,9 @@ export class PcoreFile {
       if (error instanceof RangeError && error.message === "Invalid array length") {
         throw new InvalidDataException(functionName, `The ${subject} holds more values than a JavaScript array can hold`)
       }
-      // every other decoding error means that the content is truncated, damaged or not Pcore data
-      throw new InvalidDataException(functionName, `The ${subject} cannot be decoded as Pcore data (${String(error)})`)
+      // Every other decoding error means that the content is truncated, damaged or not Pcore data.
+      // The message of protobuf-ts is not passed on: the text is fixed, as in the C++ implementation.
+      throw new InvalidDataException(functionName, `The ${subject} cannot be decoded as Pcore data`)
     }
     if (options.validate ?? true) {
       Inspector.validateCompressed(dataPb)
