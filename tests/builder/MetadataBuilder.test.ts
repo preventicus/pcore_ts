@@ -32,7 +32,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 import { MetadataBuilder } from "@/index"
-import { PcoreVersion } from "@generated/pcoreVersion"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 
 describe("MetadataBuilderTest", () => {
   test("WithoutDeviceTest", () => {
@@ -40,7 +40,9 @@ describe("MetadataBuilderTest", () => {
 
     expect(metadata.device).toBeUndefined()
     expect(metadata.timezoneOffsetMin).toBe(60)
+    // the versions that this library writes when compressing
     expect(metadata.pcoreVersion).toEqual({ major: PcoreVersion.major, minor: PcoreVersion.minor, patch: PcoreVersion.patch })
+    expect(metadata.minReaderVersion).toEqual({ major: MinReaderVersion.major, minor: MinReaderVersion.minor, patch: MinReaderVersion.patch })
   })
 
   test("WithDeviceNameOnlyTest", () => {

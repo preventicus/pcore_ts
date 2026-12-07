@@ -35,13 +35,13 @@ import {
   AccelerometerType,
   Color,
   DataPb,
-  Metadata,
   Sensor,
   Version
 } from "@/ProtobufDefinitions"
 import { UnixTimestamp } from "@/models/UnixTimestamp"
 import { Data } from "@/models/Data"
-import { InvalidDataException, WrongValueException } from "@/Exception"
+import { InvalidDataException, UnsupportedVersionException, WrongValueException } from "@/Exception"
+import { PcoreVersion } from "@generated/pcoreVersion"
 import { TimestampsCompressor } from "@/compress/TimestampsCompressor"
 import {
   getAccelerometerChannel,
@@ -63,6 +63,8 @@ const MAX_TIMEZONE_OFFSET_MIN = 840
 const MIN_PHOTOPLETHYSMOGRAPH_WAVELENGTH_NM = 350
 const MAX_PHOTOPLETHYSMOGRAPH_WAVELENGTH_NM = 1000
 const MAX_ELECTROCARDIOGRAM_CHANNEL = 22
+// Data without version and data of version 0.0.0 counts as data of this version, since such files of version 2.0.0 exist
+const VERSION_OF_DATA_WITHOUT_VERSION: Version = { major: 2, minor: 0, patch: 0 }
 
 /**
  * The sensor type of a sensor: a photoplethysmograph, an accelerometer, an electrocardiogram or none.
@@ -154,17 +156,23 @@ export class Inspector {
   /**
    * Validates decompressed data before compression.
    *
-   * The rules are the compression validation rules of the Pcore specification and are checked
-   * in the order given there. In addition, every integer (timestamps, integer values and their
-   * differences) must be a safe JavaScript integer (`Number.isSafeInteger`), because this
-   * library stores 64-bit integers as `number`, and the integer fields of the metadata and the
-   * sensor types must be integers of their protobuf type.
+   * The rules are the version rule and the compression validation rules of the Pcore specification
+   * and are checked in the order given there, the version rule first. In addition, every integer
+   * (timestamps, integer values and their differences) must be a safe JavaScript integer
+   * (`Number.isSafeInteger`), because this library stores 64-bit integers as `number`, and the
+   * integer fields of the metadata and the sensor types must be integers of their protobuf type.
    *
    * @param data - The `Data` object to validate.
+   * @throws {UnsupportedVersionException} If the `pcoreVersion` of the data is newer than the version of the
+   *                                       specification that this library implements, or of another major version.
    * @throws {InvalidDataException} If the data is structurally inconsistent.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
    */
   static validateDecompressed(data: Data) {
+    // Version rule: the pcore_version of the data is supported. Checked before all other rules.
+    // The min_reader_version of the data is not considered when compressing.
+    Inspector.checkVersionSupported(data.metadata?.pcoreVersion, "Inspector.validateDecompressed")
+
     const timestamps = data.timestamps
     const numberOfUnixTimestamps = timestamps.length
 
@@ -227,7 +235,7 @@ export class Inspector {
     Inspector.checkTimezoneOffset(data.metadata?.timezoneOffsetMin)
 
     // JavaScript-specific: the version numbers are uint32 in protobuf
-    Inspector.checkVersionNumbers(data.metadata)
+    Inspector.checkVersionNumbers([data.metadata?.pcoreVersion, data.metadata?.minReaderVersion, data.metadata?.device?.firmwareVersion])
 
     // Rule 9: every sensor has a sensor type set
     data.sensors.forEach(sensor => {
@@ -256,8 +264,8 @@ export class Inspector {
   /**
    * Validates compressed data before decompression.
    *
-   * The rules are the decompression validation rules of the Pcore specification and are checked
-   * in the order given there. Sensor types and the uniqueness of sensor identifications are
+   * The rules are the version rule and the decompression validation rules of the Pcore specification
+   * and are checked in the order given there, the version rule first. Sensor types and the uniqueness of sensor identifications are
    * intentionally not checked, so that files written before the `channel` fields existed can be read.
    * In addition, every decompressed integer (timestamps and integer values) must be a safe
    * JavaScript integer (`Number.isSafeInteger`), because this library stores 64-bit integers as `number`,
@@ -265,10 +273,16 @@ export class Inspector {
    * integers of their protobuf type.
    *
    * @param dataPb - The `DataPb` object to validate.
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the
+   *                                       specification than this library implements, or of another major version.
    * @throws {InvalidDataException} If the compressed structure is inconsistent.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
    */
   static validateCompressed(dataPb: DataPb) {
+    // Version rule: the minimum reader version of the data is supported. Checked before all other rules.
+    // It is the min_reader_version; if that is not set, as in all data before version 2.2.0, the pcore_version.
+    Inspector.checkVersionSupported(dataPb.metadata?.minReaderVersion ?? dataPb.metadata?.pcoreVersion, "Inspector.validateCompressed")
+
     const compressedTimestampsContainer = dataPb.compressedTimestampsContainer
 
     // Rule 1: compressed timestamps with at least one section and at least one sensor
@@ -361,7 +375,7 @@ export class Inspector {
     Inspector.checkTimezoneOffset(dataPb.metadata?.timezoneOffsetMin)
 
     // JavaScript-specific: the version numbers are uint32 in protobuf
-    Inspector.checkVersionNumbers(dataPb.metadata)
+    Inspector.checkVersionNumbers([dataPb.metadata?.pcoreVersion, dataPb.metadata?.minReaderVersion, dataPb.metadata?.device?.firmwareVersion])
 
     // Rule 11: every photoplethysmograph has a light set
     dataPb.sensors.forEach(Inspector.checkPhotoplethysmographLight)
@@ -447,13 +461,42 @@ export class Inspector {
     }
   }
 
-  private static checkVersionNumbers(metadata: Metadata | undefined) {
-    const versions: (Version | undefined)[] = [metadata?.pcoreVersion, metadata?.device?.firmwareVersion]
+  private static checkVersionNumbers(versions: (Version | undefined)[]) {
     versions.forEach(version => {
       if (version !== undefined && ![version.major, version.minor, version.patch].every(Inspector.isUint32)) {
         throw new WrongValueException("Inspector.checkVersionNumbers", "Version numbers must be unsigned 32-bit integers")
       }
     })
+  }
+
+  /**
+   * Checks the version rule of the Pcore specification for the version of the data that decides:
+   * the `pcore_version` when compressing, the minimum reader version when decompressing.
+   * @throws {UnsupportedVersionException} If this library does not support the version.
+   */
+  private static checkVersionSupported(dataVersion: Version | undefined, functionName: string) {
+    // JavaScript-specific: the rule compares numbers that are uint32 in protobuf, so they are checked before it
+    Inspector.checkVersionNumbers([dataVersion])
+    if (Inspector.isUnsupportedVersion(dataVersion)) {
+      throw new UnsupportedVersionException(functionName, "The data needs an implementation of a newer version of the Pcore specification " +
+        `or of another major version; this library implements version ${PcoreVersion.major}.${PcoreVersion.minor}`)
+    }
+  }
+
+  /**
+   * `IsUnsupportedVersion` of the Pcore specification: a version is supported if it has the same major number
+   * and not a higher minor number than the version that this library implements. The patch number is not compared.
+   * A version that is not set or 0.0.0 counts as version 2.0.0.
+   */
+  private static isUnsupportedVersion(dataVersion: Version | undefined): boolean {
+    let version = dataVersion
+    if (version === undefined || (version.major === 0 && version.minor === 0 && version.patch === 0)) {
+      version = VERSION_OF_DATA_WITHOUT_VERSION
+    }
+    if (version.major !== PcoreVersion.major) {
+      return true
+    }
+    return version.minor > PcoreVersion.minor
   }
 
   /**

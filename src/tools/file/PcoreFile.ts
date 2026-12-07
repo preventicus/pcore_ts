@@ -33,6 +33,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import { DataPb } from "@/ProtobufDefinitions"
 import { InvalidDataException, WrongValueException } from "@/Exception"
+import { DataCompressor } from "@/compress/DataCompressor"
+import { DataDecompressor } from "@/decompress/DataDecompressor"
 import { Inspector } from "@tools/inspector/Inspector"
 import { SafeIntegerReader } from "@tools/file/SafeIntegerReader"
 import { randomBytes } from "node:crypto"
@@ -77,6 +79,11 @@ export interface ReadPcoreJsonOptions {
  * Utility class for reading and writing Pcore data in binary and JSON formats.
  * It is not named `File`, because that is a global class of browsers and Node.js.
  *
+ * The binary *.pcore file is the only exchange format of Pcore. Only data that this library has compressed itself is
+ * written in it (writing rule of the Pcore specification), so `writePcoreBinary` and `encodePcoreBinary` decompress and
+ * compress the data they are given: what they write always has the version of the specification that this library
+ * implements and satisfies all rules for compressing. JSON is for viewing, debugging and tests.
+ *
  * Writing replaces a file as a whole: the content is written into a new file next to it (`<path>.tmp-<hex>`), which then
  * takes the place of the old file. If writing fails, e.g. because the disk is full, the old file is left as it was.
  * The directory must therefore be writable, an existing file keeps its permissions, and a symbolic link is followed.
@@ -85,15 +92,64 @@ export interface ReadPcoreJsonOptions {
  */
 export class PcoreFile {
   /**
-   * Writes a DataPb object to disk as a Pcore binary file.
+   * Writes a DataPb object to disk as a Pcore binary file. The data is decompressed and compressed before it is
+   * written, see `encodePcoreBinary`: the file holds the data as this library compresses it, with the versions of
+   * this library, which is not necessarily the given object.
    * @param dataPb The DataPb object to write
    * @param path The target file path
-   * @throws {InvalidDataException} If the data is structurally inconsistent, e.g. empty
+   * @throws {InvalidDataException} If the data is structurally inconsistent, e.g. empty, or violates a rule for
+   *                                compressing, e.g. two sensors with the same identification in data that was
+   *                                written before the `channel` fields existed
    * @throws {WrongValueException} If a single value is outside of its allowed range
+   * @throws {UnsupportedVersionException} If the data is of a newer version of the Pcore specification than this
+   *                                       library implements, or of another major version
    */
   static writePcoreBinary(dataPb: DataPb, path: string) {
-    Inspector.validateCompressed(dataPb)
-    const raw = DataPb.toBinary(dataPb)
+    PcoreFile.replaceFile(path, PcoreFile.encodePcoreBinary(dataPb))
+  }
+
+  /**
+   * Returns the content of a Pcore binary file for a DataPb object, like `writePcoreBinary`, but as bytes instead of
+   * writing a file. Use it for content that is not written to the local disk with `node:fs`, e.g. sent over the
+   * network or written through another file system API. It is the counterpart of `decodePcoreBinary`.
+   *
+   * Always use this function instead of `DataPb.toBinary` to give out compressed data: only data that this library
+   * has compressed itself may be written, and an object does not tell whether that is the case. The data is therefore
+   * decompressed and compressed here, with all rules for decompressing and compressing. This saves data of an older
+   * version as data of the implemented version, and it rejects data of a newer version, which this library can read
+   * and show, but not save.
+   * @param dataPb The DataPb object to encode
+   * @returns The bytes of the Pcore binary file
+   * @throws {InvalidDataException} If the data is structurally inconsistent, e.g. empty, or violates a rule for
+   *                                compressing, e.g. two sensors with the same identification
+   * @throws {WrongValueException} If a single value is outside of its allowed range
+   * @throws {UnsupportedVersionException} If the data is of a newer version of the Pcore specification than this
+   *                                       library implements, or of another major version
+   */
+  static encodePcoreBinary(dataPb: DataPb): Uint8Array {
+    // validation is done in the decompress and in the compress method
+    const ownDataPb = DataCompressor.compress(DataDecompressor.decompress(dataPb))
+    return DataPb.toBinary(ownDataPb)
+  }
+
+  /**
+   * Writes a DataPb object to disk as it is, without any rule and without setting the versions.
+   *
+   * This is only meant for test files, e.g. deliberately invalid ones to test how a reader handles them. Such files
+   * are test data and not Pcore data: never offer this function as a way to save, and do not pass its files on as
+   * measurements. Everything else is written with `writePcoreBinary`.
+   * @param dataPb The DataPb object to write unchanged
+   * @param path The target file path
+   * @throws {InvalidDataException} If the data cannot be encoded at all, e.g. a negative number in an unsigned field
+   */
+  static writeTestFileWithoutChecks(dataPb: DataPb, path: string) {
+    let raw: Uint8Array
+    try {
+      raw = DataPb.toBinary(dataPb)
+    } catch {
+      // the message of protobuf-ts is not passed on, since it quotes the value that it could not write
+      throw new InvalidDataException("PcoreFile.writeTestFileWithoutChecks", "The data cannot be encoded as Pcore data")
+    }
     PcoreFile.replaceFile(path, raw)
   }
 
@@ -110,6 +166,8 @@ export class PcoreFile {
    *                                if the data is structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
    *                               that is not a safe JavaScript integer
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version
    */
   static readPcoreBinary(path: string, options: ReadPcoreBinaryOptions = {}): DataPb {
     const raw = PcoreFile.readLimited(path, options.maxSizeInBytes, "PcoreFile.readPcoreBinary")
@@ -133,6 +191,8 @@ export class PcoreFile {
    *                                structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
    *                               that is not a safe JavaScript integer
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version
    */
   static decodePcoreBinary(bytes: Uint8Array, options: ReadPcoreBinaryOptions = {}): DataPb {
     if (options.maxSizeInBytes !== undefined && bytes.length > options.maxSizeInBytes) {
@@ -160,8 +220,9 @@ export class PcoreFile {
       if (error instanceof RangeError && error.message === "Invalid array length") {
         throw new InvalidDataException(functionName, `The ${subject} holds more values than a JavaScript array can hold`)
       }
-      // every other decoding error means that the content is truncated, damaged or not Pcore data
-      throw new InvalidDataException(functionName, `The ${subject} cannot be decoded as Pcore data (${String(error)})`)
+      // Every other decoding error means that the content is truncated, damaged or not Pcore data.
+      // The message of protobuf-ts is not passed on: the text is fixed, as in the C++ implementation.
+      throw new InvalidDataException(functionName, `The ${subject} cannot be decoded as Pcore data`)
     }
     if (options.validate ?? true) {
       Inspector.validateCompressed(dataPb)

@@ -32,7 +32,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 import { Device, Metadata, Version } from "@/ProtobufDefinitions"
-import { PcoreVersion } from "@generated/pcoreVersion"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 
 /**
  * A builder class to create and configure a Metadata object.
@@ -42,20 +42,20 @@ export class MetadataBuilder {
   private readonly device: Device
   private readonly deviceFirmwareVersion: Version
   private readonly pcoreVersion: Version
+  private readonly minReaderVersion: Version
   private hasDevice = false
 
   /**
    * Initializes a new instance of the MetadataBuilder.
-   * Sets up default device and version structures.
+   * Sets up default device and version structures. The versions are those that this library writes when compressing:
+   * the implemented version of the Pcore specification and its minimum reader version.
    */
   constructor() {
     this.device = Device.create()
     this.metadata = Metadata.create()
     this.deviceFirmwareVersion = Version.create()
-    this.pcoreVersion = Version.create()
-    this.pcoreVersion.major = PcoreVersion.major
-    this.pcoreVersion.minor = PcoreVersion.minor
-    this.pcoreVersion.patch = PcoreVersion.patch
+    this.pcoreVersion = Version.create(PcoreVersion)
+    this.minReaderVersion = Version.create(MinReaderVersion)
   }
 
   /**
@@ -128,6 +128,7 @@ export class MetadataBuilder {
       this.metadata.device = this.device
     }
     this.metadata.pcoreVersion = this.pcoreVersion
+    this.metadata.minReaderVersion = this.minReaderVersion
     return structuredClone(this.metadata)
   }
 }

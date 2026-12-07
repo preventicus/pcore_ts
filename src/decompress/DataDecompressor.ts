@@ -50,6 +50,8 @@ export class DataDecompressor {
    * @param dataPb - The compressed data in protocol buffer format (`DataPb`).
    * @returns A fully reconstructed `Data` object including metadata, timestamps, and sensors.
    * @throws {InvalidDataException} If the compressed data is structurally invalid or inconsistent.
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version.
    * @throws {WrongValueException} If a single value is outside of its allowed range (e.g. a timezone offset of 900).
    */
   static decompress(dataPb: DataPb): Data {

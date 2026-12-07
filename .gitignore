@@ -6,5 +6,7 @@ dist/
 
 *.pcore
 *.pcore.json
+# the file tests of the specification, copied by scripts/generate-proto.sh
+!tests/spec/files/*.pcore
 
 .DS_Store

@@ -36,8 +36,8 @@ import * as os from "os"
 import * as nodePath from "path"
 import { BinaryWriter, WireType } from "@protobuf-ts/runtime"
 import { AccelerometerType, Color, DataPb } from "@/ProtobufDefinitions"
-import { Converter, DataBuilder, DataCompressor, DataDecompressor, DataForm, File, InvalidDataException, PcoreFile, SensorBuilder, WrongValueException } from "@/index"
-import { PcoreVersion } from "@generated/pcoreVersion"
+import { Converter, DataBuilder, DataCompressor, DataDecompressor, DataForm, File, InvalidDataException, PcoreFile, SensorBuilder, UnsupportedVersionException, WrongValueException } from "@/index"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 import { buildNormalData } from "@tests/helpers/normalData"
 
 describe("PcoreFileTest", () => {
@@ -117,6 +117,124 @@ describe("PcoreFileTest", () => {
     expect(() => PcoreFile.readPcoreBinary(truncatedPath, { validate: false })).toThrow(InvalidDataException)
   })
 
+  test("PcoreUnsupportedVersionTest", () => {
+    // no spec counterpart, the spec does not cover file handling: a file that needs a newer implementation is reported
+    // as such when reading, and it can still be read for examining it
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const newerDataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    const newerVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor + 1, patch: 0 }
+    newerDataPb.metadata!.pcoreVersion = newerVersion
+    newerDataPb.metadata!.minReaderVersion = newerVersion
+    const raw = DataPb.toBinary(newerDataPb)
+    const path = nodePath.join(directory, "unsupportedVersionTest.pcore")
+    fs.writeFileSync(path, raw)
+
+    expect(() => PcoreFile.readPcoreBinary(path)).toThrow(UnsupportedVersionException)
+    expect(() => PcoreFile.decodePcoreBinary(raw)).toThrow(UnsupportedVersionException)
+    expect(PcoreFile.readPcoreBinary(path, { validate: false }).metadata!.minReaderVersion).toEqual(newerVersion)
+    // such data is not written either
+    expect(() => PcoreFile.writePcoreBinary(newerDataPb, nodePath.join(directory, "unsupportedVersionWriteTest.pcore"))).toThrow(UnsupportedVersionException)
+
+    // newer data that names a supported minimum reader version is read, but cannot be saved again as data of this version
+    newerDataPb.metadata!.minReaderVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor, patch: 0 }
+    fs.writeFileSync(path, DataPb.toBinary(newerDataPb))
+    const dataPbRead = PcoreFile.readPcoreBinary(path)
+    expect(dataPbRead.metadata!.pcoreVersion).toEqual(newerVersion)
+    expect(() => DataCompressor.compress(DataDecompressor.decompress(dataPbRead))).toThrow(UnsupportedVersionException)
+  })
+
+  test("PcoreZeroMinReaderVersionTest", () => {
+    // no spec counterpart for the JSON forms (the file test ZeroMinReaderVersionTest covers reading the file): a
+    // min_reader_version that is set to 0.0.0 is set, and JSON keeps that, although all of its numbers have the default value
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const dataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    dataPb.metadata!.pcoreVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor + 1, patch: 0 }
+    dataPb.metadata!.minReaderVersion = { major: 0, minor: 0, patch: 0 }
+    const path = nodePath.join(directory, "zeroMinReaderVersionTest.pcore")
+    PcoreFile.writeTestFileWithoutChecks(dataPb, path)
+
+    expect(PcoreFile.readPcoreBinary(path).metadata!.minReaderVersion).toEqual({ major: 0, minor: 0, patch: 0 })
+    // the protobuf JSON format writes it as an empty object
+    const compressedJson = Converter.convertToJson(dataPb, DataForm.Compressed)
+    expect(JSON.parse(compressedJson).metadata.minReaderVersion).toEqual({})
+    expect(Converter.convertFromJson(compressedJson)).toEqual(dataPb)
+    expect(JSON.parse(Converter.convertToJson(dataPb, DataForm.Decompressed)).metadata.minReaderVersion).toEqual({ major: 0, minor: 0, patch: 0 })
+  })
+
+  test("PcoreWriteOwnDataOnlyTest", () => {
+    // no spec counterpart, the rule for writing has no test cases: only data that this library has compressed itself is
+    // written. An object does not tell whether that is the case, so writing decompresses and compresses the data
+    const ownVersions = { pcoreVersion: PcoreVersion, minReaderVersion: MinReaderVersion }
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const compress = () => DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    const path = nodePath.join(directory, "writeOwnDataOnlyTest.pcore")
+
+    // data that this library has compressed is written as it is
+    const dataPb = compress()
+    PcoreFile.writePcoreBinary(dataPb, path)
+    expect(PcoreFile.readPcoreBinary(path)).toEqual(dataPb)
+    expect(fs.readFileSync(path).equals(PcoreFile.encodePcoreBinary(dataPb))).toBe(true)
+    expect(PcoreFile.decodePcoreBinary(PcoreFile.encodePcoreBinary(dataPb))).toEqual(dataPb)
+
+    // data of an older version and data without versions is saved as data of the implemented version
+    const olderDataPb = compress()
+    olderDataPb.metadata!.pcoreVersion = { major: 2, minor: 1, patch: 0 }
+    olderDataPb.metadata!.minReaderVersion = undefined
+    PcoreFile.writePcoreBinary(olderDataPb, path)
+    expect(PcoreFile.readPcoreBinary(path).metadata).toMatchObject(ownVersions)
+    const dataPbWithoutMetadata = compress()
+    dataPbWithoutMetadata.metadata = undefined
+    expect(PcoreFile.decodePcoreBinary(PcoreFile.encodePcoreBinary(dataPbWithoutMetadata)).metadata).toMatchObject(ownVersions)
+    // the given object is not changed
+    expect(olderDataPb.metadata!.pcoreVersion).toEqual({ major: 2, minor: 1, patch: 0 })
+
+    // compressed data that was changed must satisfy the rules for compressing: here two sensors with the same identification
+    const changedDataPb = compress()
+    changedDataPb.sensors.push(structuredClone(changedDataPb.sensors[0]))
+    expect(() => DataDecompressor.decompress(changedDataPb)).not.toThrow()
+    expect(() => PcoreFile.writePcoreBinary(changedDataPb, path)).toThrow(InvalidDataException)
+    expect(() => PcoreFile.encodePcoreBinary(changedDataPb)).toThrow(InvalidDataException)
+    // the file of the last successful write is still there
+    expect(PcoreFile.readPcoreBinary(path).sensors.length).toBe(1)
+
+    // a file of the specification that was written before the channel fields existed can be read, but it is not saved
+    // again before its sensors have unique identifications
+    const legacyDataPb = PcoreFile.readPcoreBinary(nodePath.join(__dirname, "../../spec/files/legacy-sensors-without-channels.pcore"))
+    expect(() => PcoreFile.writePcoreBinary(legacyDataPb, path)).toThrow(InvalidDataException)
+
+    // data of a newer version that could be read is not saved
+    const newerDataPb = compress()
+    newerDataPb.metadata!.pcoreVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor + 1, patch: 0 }
+    expect(() => DataDecompressor.decompress(newerDataPb)).not.toThrow()
+    expect(() => PcoreFile.writePcoreBinary(newerDataPb, path)).toThrow(UnsupportedVersionException)
+    expect(() => PcoreFile.encodePcoreBinary(newerDataPb)).toThrow(UnsupportedVersionException)
+  })
+
+  test("PcoreWriteTestFileWithoutChecksTest", () => {
+    // no spec counterpart: test files, e.g. deliberately invalid ones, are written as they are, without any rule and
+    // without setting the versions
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const invalidDataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    invalidDataPb.metadata!.timezoneOffsetMin = 900
+    invalidDataPb.metadata!.pcoreVersion = { major: 3, minor: 0, patch: 0 }
+    invalidDataPb.metadata!.minReaderVersion = undefined
+    invalidDataPb.compressedTimestampsContainer!.sectionsSizes = [7]
+    const path = nodePath.join(directory, "testFileWithoutChecksTest.pcore")
+
+    expect(() => PcoreFile.writePcoreBinary(invalidDataPb, path)).toThrow(UnsupportedVersionException)
+    PcoreFile.writeTestFileWithoutChecks(invalidDataPb, path)
+    expect(fs.readFileSync(path).equals(Buffer.from(DataPb.toBinary(invalidDataPb)))).toBe(true)
+    expect(PcoreFile.readPcoreBinary(path, { validate: false })).toEqual(invalidDataPb)
+    expect(() => PcoreFile.readPcoreBinary(path)).toThrow(UnsupportedVersionException)
+    // a new file can only be read and written by its owner, like every file of this library
+    expect(fs.statSync(path).mode & 0o777).toBe(0o600)
+
+    // data that cannot be encoded at all is reported without quoting its values
+    invalidDataPb.compressedTimestampsContainer!.sectionsSizes = [-4711]
+    expect(() => PcoreFile.writeTestFileWithoutChecks(invalidDataPb, path)).toThrow(InvalidDataException)
+    expect(() => PcoreFile.writeTestFileWithoutChecks(invalidDataPb, path)).not.toThrow(/4711/)
+  })
+
   test("PcoreMinimalDataTest", () => {
     // empty data cannot be compressed since Pcore 2.1.0, so the smallest valid data has one timestamp and one sensor
     const path = nodePath.join(directory, "minimalTest.pcore")
@@ -187,7 +305,8 @@ describe("PcoreFileTest", () => {
     fs.writeFileSync(path, raw.subarray(0, raw.length - 1))
 
     expect(() => PcoreFile.readPcoreBinary(path)).toThrow(InvalidDataException)
-    expect(() => PcoreFile.readPcoreBinary(path)).toThrow("PcoreFile.readPcoreBinary: The file cannot be decoded as Pcore data")
+    // the message ends there: the error text of protobuf-ts is not part of it
+    expect(() => PcoreFile.readPcoreBinary(path)).toThrow(/PcoreFile\.readPcoreBinary: The file cannot be decoded as Pcore data$/)
   })
 
   test("PcoreForeignFileTest", () => {
@@ -372,7 +491,7 @@ describe("PcoreFileTest", () => {
 
     // content that cannot be decoded is rejected in any case, with the name of this function
     expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1), { validate: false })).toThrow(InvalidDataException)
-    expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1))).toThrow("PcoreFile.decodePcoreBinary: The data cannot be decoded as Pcore data")
+    expect(() => PcoreFile.decodePcoreBinary(raw.subarray(0, raw.length - 1))).toThrow(/PcoreFile\.decodePcoreBinary: The data cannot be decoded as Pcore data$/)
     expect(() => PcoreFile.decodePcoreBinary(new TextEncoder().encode("this is not Pcore data"))).toThrow(InvalidDataException)
 
     // JavaScript-specific: unsafe 64-bit integers are recognized when decoding, also an unsigned value close to 2^64

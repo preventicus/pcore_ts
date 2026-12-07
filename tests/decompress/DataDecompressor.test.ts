@@ -31,8 +31,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
-import { AccelerometerType, Color, DataPb, Sensor } from "@/ProtobufDefinitions"
-import { Data, DataBuilder, DataCompressor, DataDecompressor, InvalidDataException, MetadataBuilder, SensorBuilder, WrongValueException } from "@/index"
+import { AccelerometerType, Color, DataPb, Metadata, Sensor, Version } from "@/ProtobufDefinitions"
+import { Data, DataBuilder, DataCompressor, DataDecompressor, InvalidDataException, MetadataBuilder, SensorBuilder, UnsupportedVersionException, WrongValueException } from "@/index"
 import { PcoreVersion } from "@generated/pcoreVersion"
 import { getIntValues } from "@/util/SensorAccessors"
 
@@ -332,6 +332,127 @@ describe("DataDecompressorTest", () => {
     expect(() => decompress({ first: 1, sizes: [3], inner: [1], outer: [0] }, [sensor])).toThrow(WrongValueException)
   })
 
+  // Test cases of the version rule. The spec gives a version of the input either as it is ("pcore_version") or,
+  // if it depends on the implemented version, as the distance to it ("pcore_version_offset"), so that the cases
+  // stay valid for every later version of major version 2. The same holds for the min_reader_version.
+  function version(major: number, minor: number, patch: number): Version {
+    return Version.create({ major, minor, patch })
+  }
+
+  function versionWithOffset(major: number, minor: number, patch: number): Version {
+    return version(PcoreVersion.major + major, PcoreVersion.minor + minor, PcoreVersion.patch + patch)
+  }
+
+  // the metadata holds only the given versions; with no version it is metadata without versions
+  function decompressDataOfVersion(pcoreVersion?: Version, minReaderVersion?: Version, intValues: number[] = [1, 1, 1]): Data {
+    return DataDecompressor.decompress({
+      metadata: Metadata.create({ pcoreVersion, minReaderVersion }),
+      compressedTimestampsContainer: { firstUnixTimestampMs: 1, sectionsSizes: [3], innerSectionsDurationsMs: [1], outerSectionsDurationsMs: [0] },
+      sensors: [intSensor(intValues)]
+    })
+  }
+
+  test("NewerMajorVersionTest", () => {
+    // the pcore_version takes its place
+    expect(() => decompressDataOfVersion(versionWithOffset(1, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerMajorLowerMinorVersionTest", () => {
+    // the major version is compared first, so a lower minor version does not make the data valid
+    expect(() => decompressDataOfVersion(version(4294967295, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerMinorVersionTest", () => {
+    // the pcore_version takes its place
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerPatchVersionTest", () => {
+    // the patch version is not compared
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 0, 1))).not.toThrow()
+  })
+
+  test("EqualVersionTest", () => {
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 0, 0))).not.toThrow()
+  })
+
+  test("OlderMinorVersionTest", () => {
+    expect(() => decompressDataOfVersion(version(2, 1, 0))).not.toThrow()
+  })
+
+  test("OlderMajorHigherMinorAndPatchVersionTest", () => {
+    // another major version is a different format and is rejected, also if it is older
+    expect(() => decompressDataOfVersion(version(1, 4294967295, 4294967295))).toThrow(UnsupportedVersionException)
+  })
+
+  test("ZeroVersionTest", () => {
+    // version 0.0.0 counts as version 2.0.0
+    expect(() => decompressDataOfVersion(version(0, 0, 0))).not.toThrow()
+  })
+
+  test("MajorZeroVersionTest", () => {
+    // only version 0.0.0 counts as version 2.0.0, every other version with major version 0 is another major version
+    expect(() => decompressDataOfVersion(version(0, 1, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NoVersionTest", () => {
+    // data without pcore_version counts as version 2.0.0
+    expect(() => decompressDataOfVersion()).not.toThrow()
+  })
+
+  test("NewerVersionWithSupportedMinReaderVersionTest", () => {
+    // the min_reader_version decides, so the data is read
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 0, 0))).not.toThrow()
+  })
+
+  test("NewerVersionWithOlderMinReaderVersionTest", () => {
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0), version(2, 1, 0))).not.toThrow()
+  })
+
+  test("NewerMinReaderMajorVersionTest", () => {
+    expect(() => decompressDataOfVersion(versionWithOffset(1, 0, 0), versionWithOffset(1, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerMinReaderMinorVersionTest", () => {
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 1, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerMinReaderPatchVersionTest", () => {
+    // the patch version is not compared
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 0, 1), versionWithOffset(0, 0, 1))).not.toThrow()
+  })
+
+  test("NewerMinReaderVersionWithoutVersionTest", () => {
+    // the min_reader_version alone decides
+    expect(() => decompressDataOfVersion(undefined, versionWithOffset(0, 1, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("OlderMajorMinReaderVersionTest", () => {
+    // the min_reader_version decides, and another major version is rejected
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 0, 0), version(1, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("ZeroMinReaderVersionTest", () => {
+    // it counts as version 2.0.0 and the pcore_version does not take its place
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0), version(0, 0, 0))).not.toThrow()
+  })
+
+  test("UnsupportedVersionBeforeOtherRulesTest", () => {
+    // the version rule is checked first
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 1, 0), [1, 1])).toThrow(UnsupportedVersionException)
+  })
+
+  test("NoUnsignedIntegerVersionBeforeVersionRuleTest", () => {
+    // JavaScript-specific: version numbers are uint32 in protobuf. A number that is none is a wrong value and
+    // not an unsupported version, also where the version rule alone would reject or accept it
+    expect(() => decompressDataOfVersion(version(-1, 0, 0))).toThrow(WrongValueException)
+    expect(() => decompressDataOfVersion(version(2, 2.5, 0))).toThrow(WrongValueException)
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 0, 0), version(2, NaN, 0))).toThrow(WrongValueException)
+    expect(() => decompressDataOfVersion(versionWithOffset(0, 0, 0), version(2, 0, 4294967296))).toThrow(WrongValueException)
+    // the pcore_version is not considered by the version rule if a min_reader_version is set, but it must be a version
+    expect(() => decompressDataOfVersion(version(2, -1, 0), versionWithOffset(0, 0, 0))).toThrow(WrongValueException)
+  })
+
   test("MissingSensorTypeTest", () => {
     // sensor types are intentionally not checked when decompressing
     const sensor = new SensorBuilder().withIntValues([1, 1, 1]).build()
@@ -496,5 +617,39 @@ describe("DataDecompressorTest", () => {
       new SensorBuilder().withIntValues([4, 5, 6]).withPhotoplethysmographColor(Color.GREEN).build(),
       new SensorBuilder().withIntValues([7, 8, 9]).build()
     ])
+  })
+
+  // The following three cases have no counterpart in compressionData.json: decompressing passes the versions of the
+  // data on unchanged, and "null" in the expected values of the spec means that the version must not be set.
+  function decompressGreenPpgOfVersion(pcoreVersion?: Version, minReaderVersion?: Version): Data {
+    const data = DataDecompressor.decompress({
+      metadata: pcoreVersion === undefined && minReaderVersion === undefined ? undefined : Metadata.create({ pcoreVersion, minReaderVersion }),
+      compressedTimestampsContainer: { firstUnixTimestampMs: 1, sectionsSizes: [3], innerSectionsDurationsMs: [1], outerSectionsDurationsMs: [0] },
+      sensors: [new SensorBuilder().withIntValues([1, 1, 1]).withPhotoplethysmographColor(Color.GREEN).build()]
+    })
+    expect(data.timestamps).toEqual([1, 2, 3])
+    expect(data.sensors).toEqual([new SensorBuilder().withIntValues([1, 2, 3]).withPhotoplethysmographColor(Color.GREEN).build()])
+    return data
+  }
+
+  test("NoVersionPreservedTest", () => {
+    // the result must not get the versions of the implementation
+    const data = decompressGreenPpgOfVersion()
+    expect(data.metadata?.pcoreVersion).toBeUndefined()
+    expect(data.metadata?.minReaderVersion).toBeUndefined()
+  })
+
+  test("OlderVersionPreservedTest", () => {
+    const data = decompressGreenPpgOfVersion(version(2, 1, 0))
+    expect(data.metadata?.pcoreVersion).toEqual(version(2, 1, 0))
+    expect(data.metadata?.minReaderVersion).toBeUndefined()
+  })
+
+  test("NewerVersionPreservedTest", () => {
+    const data = decompressGreenPpgOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 0, 0))
+    expect(data.metadata?.pcoreVersion).toEqual(versionWithOffset(0, 1, 0))
+    expect(data.metadata?.minReaderVersion).toEqual(versionWithOffset(0, 0, 0))
+    // so that compressing it again is rejected
+    expect(() => DataCompressor.compress(data)).toThrow(UnsupportedVersionException)
   })
 })

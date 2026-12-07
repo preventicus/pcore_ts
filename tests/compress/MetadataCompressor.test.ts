@@ -32,7 +32,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 import { MetadataBuilder } from "@/builder/MetadataBuilder"
-import { PcoreVersion } from "@generated/pcoreVersion"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 import { MetadataCompressor } from "@/compress/MetadataCompressor"
 
 // The spec test cases do not cover the metadata, so these tests have no spec counterpart.
@@ -74,9 +74,32 @@ describe("MetadataCompressorTest", () => {
     expect(metadata.pcoreVersion).toEqual({ major: 1, minor: 0, patch: 0 })
   })
 
+  test("OverwritesMinReaderVersionTest", () => {
+    // the minimum reader version belongs to the version that is written, whatever the input contained there
+    const metadata = new MetadataBuilder().withTimezoneOffset(60).build()
+    metadata.minReaderVersion = { major: 9, minor: 8, patch: 7 }
+
+    const compressed = MetadataCompressor.compress(metadata)
+
+    expect(compressed.minReaderVersion).toEqual({ major: MinReaderVersion.major, minor: MinReaderVersion.minor, patch: MinReaderVersion.patch })
+    // the input is not changed
+    expect(metadata.minReaderVersion).toEqual({ major: 9, minor: 8, patch: 7 })
+  })
+
+  test("MinReaderVersionTest", () => {
+    // every implementation of the same major version up to the implemented one reads what this library writes;
+    // the patch number is written as 0, as the specification says
+    expect(MinReaderVersion.major).toBe(PcoreVersion.major)
+    expect(MinReaderVersion.minor).toBeLessThanOrEqual(PcoreVersion.minor)
+    expect(MinReaderVersion.patch).toBe(0)
+  })
+
   test("SetsPcoreVersionWithoutVersionTest", () => {
     const compressed = MetadataCompressor.compress({ timezoneOffsetMin: 0 })
 
     expect(compressed.pcoreVersion).toEqual({ major: PcoreVersion.major, minor: PcoreVersion.minor, patch: PcoreVersion.patch })
+    expect(compressed.minReaderVersion).toEqual({ major: MinReaderVersion.major, minor: MinReaderVersion.minor, patch: MinReaderVersion.patch })
+    // without metadata the result holds the versions as well
+    expect(MetadataCompressor.compress()).toEqual({ timezoneOffsetMin: 0, pcoreVersion: compressed.pcoreVersion, minReaderVersion: compressed.minReaderVersion })
   })
 })

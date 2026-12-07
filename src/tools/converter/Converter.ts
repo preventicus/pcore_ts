@@ -111,6 +111,10 @@ export class Converter {
    * which every protobuf implementation can read with the Pcore proto file, or a human-readable
    * decompressed format of this library.
    *
+   * JSON is meant for viewing data, for debugging and for tests; the only exchange format of Pcore is the binary
+   * file. Showing data as JSON is therefore not writing it: every data that may be read can be converted, also
+   * data of an older or of a newer version. JSON of data of a newer version may lack what this library does not know.
+   *
    * @param dataPb - The protobuf data object to be converted.
    * @param dataForm - The form of the JSON to write (compressed or decompressed).
    * @param indent - Optional. Number of spaces to use for pretty-printing the output JSON.
@@ -118,6 +122,8 @@ export class Converter {
    * @returns A JSON string representing the protobuf data.
    * @throws {InvalidDataException} If the data is structurally inconsistent.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version.
    */
   static convertToJson(dataPb: DataPb, dataForm: DataForm, indent: number = 0): string {
     switch (dataForm) {
@@ -142,12 +148,19 @@ export class Converter {
    * Accepts compressed JSON (the protobuf JSON format, also when written by another protobuf
    * implementation) and the decompressed JSON of this library.
    *
+   * Compressed JSON is returned as it was read, with its versions. To save it as a Pcore binary file, pass the
+   * result to `PcoreFile.writePcoreBinary`, which decompresses and compresses it with all rules.
+   *
    * @param json - The JSON string to convert.
    * @param options - Optional. `{ maxSizeInBytes }` rejects a larger string (in UTF-8 bytes) before it is parsed.
    * @returns A DataPb object reconstructed from the JSON.
    * @throws {InvalidDataException} If the string is larger than `options.maxSizeInBytes`, is not valid JSON, does not
    *                                have the structure of one of the two forms or holds structurally inconsistent data.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version.
+   *                                       For compressed JSON its minimum reader version decides, for decompressed
+   *                                       JSON, which is compressed here, its `pcoreVersion`.
    */
   static convertFromJson(json: string, options: ConvertFromJsonOptions = {}): DataPb {
     if (options.maxSizeInBytes !== undefined && Converter.utf8Length(json, options.maxSizeInBytes) > options.maxSizeInBytes) {
