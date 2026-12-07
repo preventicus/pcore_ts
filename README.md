@@ -178,7 +178,7 @@ The package is called `@preventicus/pcore`. It is not published in a package reg
 this git repository. npm then compiles the library on its own (script `prepare`):
 
 ```
-npm install git+ssh://git@github.com/preventicus/pcore_ts.git#v2.3.0
+npm install git+ssh://git@github.com/preventicus/pcore_ts.git#v2.4.0
 ```
 
 Use the tag of a release, see [Versioning](#versioning). Without `#...` npm takes the current state of the default
@@ -302,6 +302,7 @@ are counted independently:
 
 | Library | Pcore specification |
 |---|---|
+| 2.4.0 | 2.3.0 |
 | 2.3.0 | 2.1.0 |
 | 2.2.0 | 2.1.0 |
 | 2.1.0 | 2.1.0 |
