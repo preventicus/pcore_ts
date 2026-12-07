@@ -32,39 +32,27 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 import { Metadata, Version } from "@/ProtobufDefinitions"
-import { PcoreVersion } from "@generated/pcoreVersion"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 
 /**
  * Provides utilities to compress or sanitize metadata for transmission or storage.
  */
 export class MetadataCompressor {
   /**
-   * Compresses a `Metadata` object by ensuring its `pcoreVersion` is set to the current version.
-   * The timezone offset is not validated here but by `Inspector.validateDecompressed`.
+   * Compresses a `Metadata` object by setting its versions, whatever the input contained there:
+   * `pcoreVersion` becomes the version of the Pcore specification that this library implements and
+   * `minReaderVersion` the minimum reader version of that version.
+   * The metadata is not validated here but by `Inspector.validateDecompressed`.
    *
-   * If no metadata is provided, a default `Metadata` instance with only the `pcoreVersion` is returned.
+   * If no metadata is provided, a `Metadata` instance with only the two versions is returned.
    *
    * @param metadata - The optional `Metadata` object to compress.
-   * @returns A new `Metadata` object with the current `pcoreVersion`.
+   * @returns A new `Metadata` object with the versions of this library.
    */
   static compress(metadata?: Metadata): Metadata {
-    if (metadata === undefined) {
-      return Metadata.create({
-        pcoreVersion: {
-          major: PcoreVersion.major,
-          minor: PcoreVersion.minor,
-          patch: PcoreVersion.patch
-        }
-      })
-    }
-
-    const metadataPb = structuredClone(metadata)
-    metadataPb.pcoreVersion = Version.create({
-      major: PcoreVersion.major,
-      minor: PcoreVersion.minor,
-      patch: PcoreVersion.patch
-    })
-
+    const metadataPb = metadata === undefined ? Metadata.create() : structuredClone(metadata)
+    metadataPb.pcoreVersion = Version.create(PcoreVersion)
+    metadataPb.minReaderVersion = Version.create(MinReaderVersion)
     return metadataPb
   }
 }

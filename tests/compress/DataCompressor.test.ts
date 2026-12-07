@@ -31,8 +31,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 */
 
-import { AccelerometerType, Color, DataPb, Sensor } from "@/ProtobufDefinitions"
-import { DataBuilder, DataCompressor, InvalidDataException, MetadataBuilder, SensorBuilder, WrongValueException } from "@/index"
+import { AccelerometerType, Color, DataPb, Metadata, Sensor, Version } from "@/ProtobufDefinitions"
+import { DataBuilder, DataCompressor, InvalidDataException, MetadataBuilder, SensorBuilder, UnsupportedVersionException, WrongValueException } from "@/index"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 
 describe("DataCompressorTest", () => {
   test("EmptyWithoutCompressorTest", () => {
@@ -324,6 +325,105 @@ describe("DataCompressorTest", () => {
   test("EcgChannelTooLargeTest", () => {
     const sensor = new SensorBuilder().withIntValues([1, 2, 3]).withElectrocardiogramChannel(23).build()
     expect(() => compress([1, 2, 3], [sensor])).toThrow(WrongValueException)
+  })
+
+  // Test cases of the version rule. The spec gives a version of the input either as it is ("pcore_version") or,
+  // if it depends on the implemented version, as the distance to it ("pcore_version_offset"), so that the cases
+  // stay valid for every later version of major version 2. The same holds for the min_reader_version.
+  function version(major: number, minor: number, patch: number): Version {
+    return Version.create({ major, minor, patch })
+  }
+
+  function versionWithOffset(major: number, minor: number, patch: number): Version {
+    return version(PcoreVersion.major + major, PcoreVersion.minor + minor, PcoreVersion.patch + patch)
+  }
+
+  // the metadata holds only the given versions; with no version it is metadata without versions
+  function compressDataOfVersion(pcoreVersion?: Version, minReaderVersion?: Version, intValues: number[] = [1, 2, 3]): DataPb {
+    const metadata = Metadata.create({ pcoreVersion, minReaderVersion })
+    return DataCompressor.compress({ metadata, timestamps: [1, 2, 3], sensors: [intSensor(intValues)] })
+  }
+
+  test("NewerMajorVersionTest", () => {
+    expect(() => compressDataOfVersion(versionWithOffset(1, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerMajorLowerMinorVersionTest", () => {
+    // the major version is compared first, so a lower minor version does not make the data valid
+    expect(() => compressDataOfVersion(version(4294967295, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerMinorVersionTest", () => {
+    expect(() => compressDataOfVersion(versionWithOffset(0, 1, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NewerPatchVersionTest", () => {
+    // the patch version is not compared
+    expect(() => compressDataOfVersion(versionWithOffset(0, 0, 1))).not.toThrow()
+  })
+
+  test("EqualVersionTest", () => {
+    expect(() => compressDataOfVersion(versionWithOffset(0, 0, 0))).not.toThrow()
+  })
+
+  test("OlderMinorVersionTest", () => {
+    expect(() => compressDataOfVersion(version(2, 1, 0))).not.toThrow()
+  })
+
+  test("OlderMajorHigherMinorAndPatchVersionTest", () => {
+    // another major version is a different format and is rejected, also if it is older
+    expect(() => compressDataOfVersion(version(1, 4294967295, 4294967295))).toThrow(UnsupportedVersionException)
+  })
+
+  test("ZeroVersionTest", () => {
+    // version 0.0.0 counts as version 2.0.0
+    expect(() => compressDataOfVersion(version(0, 0, 0))).not.toThrow()
+  })
+
+  test("MajorZeroVersionTest", () => {
+    // only version 0.0.0 counts as version 2.0.0, every other version with major version 0 is another major version
+    expect(() => compressDataOfVersion(version(0, 1, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("NoVersionTest", () => {
+    // data without pcore_version counts as version 2.0.0
+    expect(() => compressDataOfVersion()).not.toThrow()
+  })
+
+  test("NewerVersionWithSupportedMinReaderVersionTest", () => {
+    // such data can be decompressed, but not compressed again
+    expect(() => compressDataOfVersion(versionWithOffset(0, 1, 0), versionWithOffset(0, 0, 0))).toThrow(UnsupportedVersionException)
+  })
+
+  test("MinReaderVersionNotConsideredTest", () => {
+    // the min_reader_version of the input is not considered when compressing
+    expect(() => compressDataOfVersion(versionWithOffset(0, 0, 0), versionWithOffset(0, 1, 0))).not.toThrow()
+  })
+
+  test("UnsupportedVersionBeforeOtherRulesTest", () => {
+    // the version rule is checked first
+    expect(() => compressDataOfVersion(versionWithOffset(0, 1, 0), undefined, [1, 2])).toThrow(UnsupportedVersionException)
+  })
+
+  test("WritesOwnVersionsTest", () => {
+    // no spec counterpart, the spec does not compare the versions that are written: whatever versions the input has,
+    // the result gets the implemented version and its minimum reader version
+    const expectedMetadata = { pcoreVersion: PcoreVersion, minReaderVersion: MinReaderVersion }
+    expect(compressDataOfVersion(version(2, 0, 0)).metadata).toMatchObject(expectedMetadata)
+    expect(compressDataOfVersion(versionWithOffset(0, 0, 1), versionWithOffset(0, 1, 0)).metadata).toMatchObject(expectedMetadata)
+    expect(compressDataOfVersion().metadata).toMatchObject(expectedMetadata)
+    expect(DataCompressor.compress({ timestamps: [1], sensors: [intSensor([1])] }).metadata).toMatchObject(expectedMetadata)
+  })
+
+  test("NoUnsignedIntegerVersionBeforeVersionRuleTest", () => {
+    // JavaScript-specific: version numbers are uint32 in protobuf. A number that is none is a wrong value and
+    // not an unsupported version, also where the version rule alone would reject or accept it
+    expect(() => compressDataOfVersion(version(-1, 0, 0))).toThrow(WrongValueException)
+    expect(() => compressDataOfVersion(version(2, 2.5, 0))).toThrow(WrongValueException)
+    expect(() => compressDataOfVersion(version(2, NaN, 0))).toThrow(WrongValueException)
+    expect(() => compressDataOfVersion(version(2, 0, 4294967296))).toThrow(WrongValueException)
+    // the min_reader_version is not considered by the version rule when compressing, but it must be a version
+    expect(() => compressDataOfVersion(versionWithOffset(0, 0, 0), version(2, -1, 0))).toThrow(WrongValueException)
   })
 
   // test cases of unittest/compression/compressionData.json, in the order of the spec

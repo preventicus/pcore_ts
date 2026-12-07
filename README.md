@@ -32,10 +32,11 @@ All of the following are exported from the package root (`src/index.ts`).
 | `Inspector`                                          | Reads properties of protobuf data without decompressing it, validation |
 | `DataPb`, `Sensor`, `Metadata`, `Color`, …           | Protobuf types generated from the Pcore definition                     |
 | `InvalidDataException`, `WrongValueException`        | Thrown when data violates the Pcore validation rules (structure / value range) |
+| `UnsupportedVersionException`                        | Thrown when data needs a newer version of this library, see [Versions of the data](#versions-of-the-data) |
 
 ### 64-bit integers
 
-The library implements Pcore version 2.1.0. Unix timestamps and integer sensor values are 64-bit integers in Pcore,
+The library implements Pcore version 2.2.0. Unix timestamps and integer sensor values are 64-bit integers in Pcore,
 but are represented as JavaScript `number`. Therefore they must be safe integers (between `Number.MIN_SAFE_INTEGER`
 and `Number.MAX_SAFE_INTEGER`, i.e. ±(2^53 − 1)); this also applies to the differences between consecutive integer values.
 Data that violates this is rejected with a `WrongValueException` when compressing, decompressing or reading a `.pcore` file.
@@ -51,7 +52,9 @@ the sensor types: channel, wavelength, accelerometer type, timezone offset and v
 
 Data is validated wherever it enters or leaves the library: `PcoreFile.readPcoreBinary`, `PcoreFile.decodePcoreBinary`,
 `PcoreFile.writePcoreBinary`, `Converter.convertFromJson`, `Converter.convertToJson`, `DataCompressor.compress` and
-`DataDecompressor.decompress` throw an `InvalidDataException` or a `WrongValueException` for invalid data. The `get...`
+`DataDecompressor.decompress` throw an `InvalidDataException` or a `WrongValueException` for invalid data, and an
+`UnsupportedVersionException` for data of a version that this library does not support (see
+[Versions of the data](#versions-of-the-data)). The `get...`
 methods of the `Inspector` therefore do not validate again. For a protobuf object that was built by hand, call `Inspector.validateCompressed` before inspecting it.
 
 To examine a `.pcore` file that the validation rejects, switch the validation off explicitly. The file is then only
@@ -64,6 +67,37 @@ const dataPb = PcoreFile.readPcoreBinary("rejected.pcore", { validate: false })
 Exception messages do not quote values of the data (e.g. a device id or a wrong timezone offset), since messages often end
 up in logs; a message about malformed JSON names the field instead. Errors of the file system, which are passed on
 unchanged, contain the path of the file.
+
+### Versions of the data
+
+Data carries two versions of the Pcore specification in its metadata: `pcoreVersion`, the version that the writing
+implementation implements, and `minReaderVersion`, the oldest version whose implementations read the data correctly.
+The library checks them before all other rules (the version rule of the specification, since Pcore 2.2.0) and throws an
+`UnsupportedVersionException` if it does not support the data. The data itself may be valid then: the remedy is a
+newer version of this library, not repairing the data.
+
+- **Writing.** `DataCompressor.compress` always writes the versions of this library, whatever the input contained:
+  `pcoreVersion` 2.2.0 and `minReaderVersion` 2.1.0. Implementations of Pcore 2.1 therefore still read what this library
+  writes. The `MetadataBuilder` sets the same versions.
+- **Reading.** Data is read if its `minReaderVersion` has the same major version as this library and not a higher minor
+  version; the patch number is not compared. If there is no `minReaderVersion`, as in all data written before Pcore 2.2.0,
+  the `pcoreVersion` takes its place. Data without version and data of version 0.0.0 counts as data of version 2.0.0.
+- **Saving again.** Data whose `pcoreVersion` is newer than this library is not compressed, also if it could be read:
+  the library may have ignored parts that it does not know. Such data can be read and shown, but only a newer version
+  of the library saves it again. Data of an older version is saved as data of version 2.2.0.
+
+For this library, which implements Pcore 2.2.0, this means:
+
+| `pcoreVersion` | `minReaderVersion` | read (`decompress`, `readPcoreBinary`, …) | save again (`compress`) |
+|---|---|---|---|
+| not set, 0.0.0, 2.0.0 or 2.1.0 | not set | yes | yes |
+| 2.2.5 | 2.1.0 | yes | yes |
+| 2.3.0 | 2.2.0 | yes | no |
+| 2.3.0 | 2.3.0 or not set | no | no |
+| 3.0.0 or 1.9.9 | not set | no | no |
+
+A file that is rejected because of its version can still be examined with `{ validate: false }`, see
+[Validation](#validation).
 
 ### Writing files
 

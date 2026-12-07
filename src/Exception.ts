@@ -52,3 +52,10 @@ export class InvalidDataException extends Exception {}
  * Exception indicating that a single value is outside of its allowed range.
  */
 export class WrongValueException extends Exception {}
+
+/**
+ * Exception indicating that the data needs an implementation of a newer version of the Pcore specification
+ * or of another major version. The data itself may be valid: the remedy is to update this library,
+ * not to repair the data.
+ */
+export class UnsupportedVersionException extends Exception {}

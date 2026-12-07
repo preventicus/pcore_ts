@@ -118,6 +118,8 @@ export class Converter {
    * @returns A JSON string representing the protobuf data.
    * @throws {InvalidDataException} If the data is structurally inconsistent.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version.
    */
   static convertToJson(dataPb: DataPb, dataForm: DataForm, indent: number = 0): string {
     switch (dataForm) {
@@ -148,6 +150,10 @@ export class Converter {
    * @throws {InvalidDataException} If the string is larger than `options.maxSizeInBytes`, is not valid JSON, does not
    *                                have the structure of one of the two forms or holds structurally inconsistent data.
    * @throws {WrongValueException} If a single value is outside of its allowed range.
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version.
+   *                                       For compressed JSON its minimum reader version decides, for decompressed
+   *                                       JSON, which is compressed here, its `pcoreVersion`.
    */
   static convertFromJson(json: string, options: ConvertFromJsonOptions = {}): DataPb {
     if (options.maxSizeInBytes !== undefined && Converter.utf8Length(json, options.maxSizeInBytes) > options.maxSizeInBytes) {

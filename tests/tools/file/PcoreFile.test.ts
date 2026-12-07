@@ -36,7 +36,7 @@ import * as os from "os"
 import * as nodePath from "path"
 import { BinaryWriter, WireType } from "@protobuf-ts/runtime"
 import { AccelerometerType, Color, DataPb } from "@/ProtobufDefinitions"
-import { Converter, DataBuilder, DataCompressor, DataDecompressor, DataForm, File, InvalidDataException, PcoreFile, SensorBuilder, WrongValueException } from "@/index"
+import { Converter, DataBuilder, DataCompressor, DataDecompressor, DataForm, File, InvalidDataException, PcoreFile, SensorBuilder, UnsupportedVersionException, WrongValueException } from "@/index"
 import { PcoreVersion } from "@generated/pcoreVersion"
 import { buildNormalData } from "@tests/helpers/normalData"
 
@@ -115,6 +115,50 @@ describe("PcoreFileTest", () => {
 
     // a file that cannot be decoded is rejected in any case
     expect(() => PcoreFile.readPcoreBinary(truncatedPath, { validate: false })).toThrow(InvalidDataException)
+  })
+
+  test("PcoreUnsupportedVersionTest", () => {
+    // no spec counterpart, the spec does not cover file handling: a file that needs a newer implementation is reported
+    // as such when reading, and it can still be read for examining it
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const newerDataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    const newerVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor + 1, patch: 0 }
+    newerDataPb.metadata!.pcoreVersion = newerVersion
+    newerDataPb.metadata!.minReaderVersion = newerVersion
+    const raw = DataPb.toBinary(newerDataPb)
+    const path = nodePath.join(directory, "unsupportedVersionTest.pcore")
+    fs.writeFileSync(path, raw)
+
+    expect(() => PcoreFile.readPcoreBinary(path)).toThrow(UnsupportedVersionException)
+    expect(() => PcoreFile.decodePcoreBinary(raw)).toThrow(UnsupportedVersionException)
+    expect(PcoreFile.readPcoreBinary(path, { validate: false }).metadata!.minReaderVersion).toEqual(newerVersion)
+    // such data is not written either
+    expect(() => PcoreFile.writePcoreBinary(newerDataPb, nodePath.join(directory, "unsupportedVersionWriteTest.pcore"))).toThrow(UnsupportedVersionException)
+
+    // newer data that names a supported minimum reader version is read, but cannot be saved again as data of this version
+    newerDataPb.metadata!.minReaderVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor, patch: 0 }
+    fs.writeFileSync(path, DataPb.toBinary(newerDataPb))
+    const dataPbRead = PcoreFile.readPcoreBinary(path)
+    expect(dataPbRead.metadata!.pcoreVersion).toEqual(newerVersion)
+    expect(() => DataCompressor.compress(DataDecompressor.decompress(dataPbRead))).toThrow(UnsupportedVersionException)
+  })
+
+  test("PcoreZeroMinReaderVersionTest", () => {
+    // no spec counterpart: a min_reader_version that is set to 0.0.0 is set (ZeroMinReaderVersionTest of the spec), and a file
+    // keeps that, although all of its numbers have the default value
+    const sensor = new SensorBuilder().withIntValues([7, 8, 9]).withElectrocardiogramChannel(1).build()
+    const dataPb = DataCompressor.compress(new DataBuilder().withTimestamps([1, 2, 3]).withSensor(sensor).build())
+    dataPb.metadata!.pcoreVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor + 1, patch: 0 }
+    dataPb.metadata!.minReaderVersion = { major: 0, minor: 0, patch: 0 }
+    const path = nodePath.join(directory, "zeroMinReaderVersionTest.pcore")
+    PcoreFile.writePcoreBinary(dataPb, path)
+
+    expect(PcoreFile.readPcoreBinary(path).metadata!.minReaderVersion).toEqual({ major: 0, minor: 0, patch: 0 })
+    // the JSON forms keep it as well; the protobuf JSON format writes it as an empty object
+    const compressedJson = Converter.convertToJson(dataPb, DataForm.Compressed)
+    expect(JSON.parse(compressedJson).metadata.minReaderVersion).toEqual({})
+    expect(Converter.convertFromJson(compressedJson)).toEqual(dataPb)
+    expect(JSON.parse(Converter.convertToJson(dataPb, DataForm.Decompressed)).metadata.minReaderVersion).toEqual({ major: 0, minor: 0, patch: 0 })
   })
 
   test("PcoreMinimalDataTest", () => {

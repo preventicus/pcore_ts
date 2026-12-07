@@ -100,6 +100,10 @@ export interface Data_Metadata {
      * @generated from protobuf field: com.preventicus.pcore.Data.Metadata.Device device = 3
      */
     device?: Data_Metadata_Device; // information about the device
+    /**
+     * @generated from protobuf field: com.preventicus.pcore.Version min_reader_version = 4
+     */
+    minReaderVersion?: Version; // The oldest version of the pcore definition whose implementations read this data, see README "Versioning"
 }
 /**
  * @generated from protobuf message com.preventicus.pcore.Data.Metadata.Device
@@ -451,7 +455,8 @@ class Data_Metadata$Type extends MessageType<Data_Metadata> {
         super("com.preventicus.pcore.Data.Metadata", [
             { no: 1, name: "timezone_offset_min", kind: "scalar", T: 17 /*ScalarType.SINT32*/ },
             { no: 2, name: "pcore_version", kind: "message", T: () => Version },
-            { no: 3, name: "device", kind: "message", T: () => Data_Metadata_Device }
+            { no: 3, name: "device", kind: "message", T: () => Data_Metadata_Device },
+            { no: 4, name: "min_reader_version", kind: "message", T: () => Version }
         ]);
     }
     create(value?: PartialMessage<Data_Metadata>): Data_Metadata {
@@ -475,6 +480,9 @@ class Data_Metadata$Type extends MessageType<Data_Metadata> {
                 case /* com.preventicus.pcore.Data.Metadata.Device device */ 3:
                     message.device = Data_Metadata_Device.internalBinaryRead(reader, reader.uint32(), options, message.device);
                     break;
+                case /* com.preventicus.pcore.Version min_reader_version */ 4:
+                    message.minReaderVersion = Version.internalBinaryRead(reader, reader.uint32(), options, message.minReaderVersion);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -496,6 +504,9 @@ class Data_Metadata$Type extends MessageType<Data_Metadata> {
         /* com.preventicus.pcore.Data.Metadata.Device device = 3; */
         if (message.device)
             Data_Metadata_Device.internalBinaryWrite(message.device, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* com.preventicus.pcore.Version min_reader_version = 4; */
+        if (message.minReaderVersion)
+            Version.internalBinaryWrite(message.minReaderVersion, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

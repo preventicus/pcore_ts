@@ -90,6 +90,8 @@ export class PcoreFile {
    * @param path The target file path
    * @throws {InvalidDataException} If the data is structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version
    */
   static writePcoreBinary(dataPb: DataPb, path: string) {
     Inspector.validateCompressed(dataPb)
@@ -110,6 +112,8 @@ export class PcoreFile {
    *                                if the data is structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
    *                               that is not a safe JavaScript integer
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version
    */
   static readPcoreBinary(path: string, options: ReadPcoreBinaryOptions = {}): DataPb {
     const raw = PcoreFile.readLimited(path, options.maxSizeInBytes, "PcoreFile.readPcoreBinary")
@@ -133,6 +137,8 @@ export class PcoreFile {
    *                                structurally inconsistent, e.g. empty
    * @throws {WrongValueException} If a single value is outside of its allowed range, e.g. a 64-bit integer
    *                               that is not a safe JavaScript integer
+   * @throws {UnsupportedVersionException} If the data needs an implementation of a newer version of the Pcore
+   *                                       specification than this library implements, or of another major version
    */
   static decodePcoreBinary(bytes: Uint8Array, options: ReadPcoreBinaryOptions = {}): DataPb {
     if (options.maxSizeInBytes !== undefined && bytes.length > options.maxSizeInBytes) {

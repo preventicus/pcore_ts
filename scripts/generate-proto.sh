@@ -80,12 +80,41 @@ MAJOR=$((10#$MAJOR))
 MINOR=$((10#$MINOR))
 PATCH=$((10#$PATCH))
 
+# The minimum reader version of the implemented version stands in the table of the section
+# "Minimum reader version" of the specification, as the row "| MAJOR.MINOR | X.Y |".
+# It is written with patch number 0, as the specification says.
+MIN_READER_VERSION=$(awk -F'|' -v version="$MAJOR.$MINOR" '
+  /^### Minimum reader version/ { in_section = 1; next }
+  in_section && /^#/ { in_section = 0 }
+  in_section && NF >= 3 {
+    gsub(/[ \t]/, "", $2)
+    gsub(/[ \t]/, "", $3)
+    if ($2 == version) { print $3; exit }
+  }
+' "$CLONE_DIR/README.md")
+
+if ! [[ "$MIN_READER_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    echo "❌ Minimum reader version of version $MAJOR.$MINOR not found in the README of the specification." >&2
+    exit 1
+fi
+
+IFS='.' read -r MIN_READER_MAJOR MIN_READER_MINOR <<< "$MIN_READER_VERSION"
+MIN_READER_MAJOR=$((10#$MIN_READER_MAJOR))
+MIN_READER_MINOR=$((10#$MIN_READER_MINOR))
+
 cat <<EOF > "$NEW_OUT_DIR/pcoreVersion.ts"
 // This file is auto-generated. Do not modify manually.
+// The version of the Pcore specification that this library implements.
 export const PcoreVersion = {
     major: ${MAJOR},
     minor: ${MINOR},
     patch: ${PATCH}
+};
+// The oldest version of the Pcore specification whose implementations read data of PcoreVersion.
+export const MinReaderVersion = {
+    major: ${MIN_READER_MAJOR},
+    minor: ${MIN_READER_MINOR},
+    patch: 0
 };
 EOF
 

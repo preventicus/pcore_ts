@@ -32,7 +32,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
 import { AccelerometerType, Color } from "@/ProtobufDefinitions"
-import { Converter, DataBuilder, DataCompressor, DataForm, DataPb, InvalidDataException, SensorBuilder, WrongValueException } from "@/index"
+import { Converter, DataBuilder, DataCompressor, DataForm, DataPb, InvalidDataException, SensorBuilder, UnsupportedVersionException, WrongValueException } from "@/index"
+import { MinReaderVersion, PcoreVersion } from "@generated/pcoreVersion"
 import { buildNormalData } from "@tests/helpers/normalData"
 
 describe("ConverterTest", () => {
@@ -319,6 +320,43 @@ describe("ConverterTest", () => {
 
     expect(dataPb.sensors[0].type).toEqual({ oneofKind: "electrocardiogram", electrocardiogram: { channel: 0 } })
     expect(() => DataPb.toBinary(dataPb)).not.toThrow()
+  })
+
+  test("ConvertJsonVersionsTest", () => {
+    // no spec counterpart, the spec does not cover the conversion: both JSON forms hold the two versions,
+    // and JSON that needs a newer implementation is reported as such
+    const sensor = { valuesType: "intValuesContainer", values: [1, 2, 3], electrocardiogram: { channel: 1 } }
+    const newerVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor + 1, patch: 0 }
+    const supportedVersion = { major: PcoreVersion.major, minor: PcoreVersion.minor, patch: 0 }
+
+    for (const dataForm of [DataForm.Compressed, DataForm.Decompressed]) {
+      const metadata = JSON.parse(Converter.convertToJson(compressedEcgData(), dataForm)).metadata
+      // the compressed form omits numbers that are 0, as the protobuf JSON format does
+      expect(metadata.pcoreVersion).toMatchObject({ major: PcoreVersion.major, minor: PcoreVersion.minor })
+      expect(metadata.minReaderVersion).toMatchObject({ major: MinReaderVersion.major, minor: MinReaderVersion.minor })
+    }
+
+    // compressed JSON is checked like data to decompress: the minimum reader version decides
+    const compressedJson = (metadata: object) => JSON.stringify({ ...JSON.parse(compressedEcgJson()), metadata })
+    expect(() => Converter.convertFromJson(compressedJson({ pcoreVersion: newerVersion }))).toThrow(UnsupportedVersionException)
+    expect(() => Converter.convertFromJson(compressedJson({ pcoreVersion: newerVersion, minReaderVersion: newerVersion }))).toThrow(UnsupportedVersionException)
+    expect(Converter.convertFromJson(compressedJson({ pcoreVersion: newerVersion, minReaderVersion: supportedVersion })).metadata!.pcoreVersion).toEqual(newerVersion)
+    // the proto field names are read too
+    expect(() => Converter.convertFromJson(compressedJson({ min_reader_version: newerVersion }))).toThrow(UnsupportedVersionException)
+
+    // decompressed JSON is compressed when it is read: the pcore_version decides, and the result gets the versions of this library
+    const decompressedJson = (metadata: object) => JSON.stringify({ metadata, timestamps: [10, 20, 30], sensors: [sensor] })
+    expect(() => Converter.convertFromJson(decompressedJson({ pcoreVersion: newerVersion, minReaderVersion: supportedVersion }))).toThrow(UnsupportedVersionException)
+    const dataPb = Converter.convertFromJson(decompressedJson({ pcoreVersion: { major: 2, minor: 0, patch: 0 }, minReaderVersion: newerVersion }))
+    expect(dataPb.metadata!.pcoreVersion).toEqual(PcoreVersion)
+    expect(dataPb.metadata!.minReaderVersion).toEqual(MinReaderVersion)
+
+    // writing JSON validates as well
+    const newerDataPb = compressedEcgData()
+    newerDataPb.metadata!.minReaderVersion = newerVersion
+    for (const dataForm of [DataForm.Compressed, DataForm.Decompressed]) {
+      expect(() => Converter.convertToJson(newerDataPb, dataForm)).toThrow(UnsupportedVersionException)
+    }
   })
 
   test("ConvertFromJsonEmptyMetadataTest", () => {

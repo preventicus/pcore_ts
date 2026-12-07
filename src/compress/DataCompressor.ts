@@ -55,6 +55,9 @@ export class DataCompressor {
    * @param data - The `Data` object containing metadata, timestamps, and sensor data.
    * @returns A compressed `DataPb` representation of the input.
    * @throws {InvalidDataException} If the data is structurally inconsistent (e.g. empty data or mismatched lengths).
+   * @throws {UnsupportedVersionException} If the `pcoreVersion` of the data is newer than the version of the Pcore
+   *                                       specification that this library implements, or of another major version.
+   *                                       Such data can be read, but only a newer library saves it again.
    * @throws {WrongValueException} If a single value is outside of its allowed range (e.g. a negative timestamp).
    */
   static compress(data: Data): DataPb {
